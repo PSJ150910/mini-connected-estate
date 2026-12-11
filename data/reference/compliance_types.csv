@@ -1,0 +1,9 @@
+code,name,applies_to,frequency_months,document_pattern,legislation,why_it_matters
+FIRE-ALARM,Fire alarm service,FAP,6,fire alarm,"BS 5839-1 (service every 6 months); Regulatory Reform (Fire Safety) Order 2005",A fire alarm that has not been serviced may not wake or warn anyone
+EICR,Fixed wiring test (EICR),DB,60,electrical installation condition,"Electricity at Work Regulations 1989; BS 7671 (5 years for schools)",Old or damaged wiring causes fires and electric shocks
+GAS,Gas safety check,BLR,12,gas safety,Gas Safety (Installation and Use) Regulations 1998,A badly burning boiler can leak carbon monoxide
+LEGIONELLA,Legionella risk assessment,CAL,24,legionella,"HSE ACOP L8 and HSG274 (review at least every 2 years is normal practice)",Warm stored water can grow the bacteria that cause Legionnaires' disease
+LOLER,Lift thorough examination,LIFT,6,loler|thorough examination,"LOLER 1998 (passenger lifts every 6 months)",Lifts carry people: brakes and ropes must be examined by a competent person
+ASBESTOS,Asbestos management survey review,building,12,asbestos,"Control of Asbestos Regulations 2012, regulation 4 (review the plan at least every year)",Anyone drilling a wall must know where the asbestos is
+FRA,Fire risk assessment,building,12,fire risk assessment,"Regulatory Reform (Fire Safety) Order 2005, article 9 (review regularly; yearly is normal for schools)",The legal starting point for every other fire safety action
+EMERG-LIGHT,Emergency lighting annual test,building,12,emergency light,"BS 5266-1 (full 3-hour duration test every year)",Pupils must be able to see the way out when the power fails
