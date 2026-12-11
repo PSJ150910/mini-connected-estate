@@ -25,6 +25,9 @@ WATCHED = {
     "room": ["id", "name", "building_id"],
     "document": ["id", "doc_type", "area_text", "inspected", "next_due"],
     "workorder": ["id", "asset_id", "room_id", "problem", "priority", "status", "cost"],
+    # Module 6: every new, replaced or withdrawn certificate (the golden thread)
+    "certificate": ["id", "compliance_type", "entity_id", "issued", "expires_printed",
+                    "result", "state", "superseded_by", "file_sha256"],
 }
 
 CREATE_TABLES = [

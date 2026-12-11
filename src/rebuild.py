@@ -16,6 +16,8 @@ STEPS = [
     "make_brick.py",  # 7. Brick model: which AHU feeds which room (used by root cause)
     "baselines.py",  # 8. what "normal" looks like (Module 5)
     "detect_history.py",  # 9. early warning rules over the history (Module 5)
+    "load_compliance.py",  # 10. certificates read from the PDFs (Module 6)
+    "compliance_report.py",  # 11. register, matrix and expiry list (Module 6)
 ]
 
 for step in STEPS:

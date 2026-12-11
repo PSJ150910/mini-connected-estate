@@ -1,0 +1,22 @@
+compliance_type,entity_id,entity_kind,entity_name,building_id,certificate,issued,expires_printed,expires_by_rule,result,issuer,warnings,due,status,days_left,note,certificates_on_file,type_name
+EMERG-LIGHT,B1,building,Block A - Teaching,B1,,,,,,,,,missing,,no certificate on file,0,Emergency lighting annual test
+EMERG-LIGHT,B2,building,Block B - Science and Library,B2,,,,,,,,,missing,,no certificate on file,0,Emergency lighting annual test
+EMERG-LIGHT,B3,building,Block C - Admin and Staff,B3,,,,,,,,,missing,,no certificate on file,0,Emergency lighting annual test
+FRA,B3,building,Block C - Admin and Staff,B3,FRA admin.pdf,2024-10-10,2025-10-10,2025-10-10,Satisfactory,"Price, Tucker and Higgins",,2025-10-10,overdue,-427.0,,1,Fire risk assessment
+LEGIONELLA,CAL-01,asset,Hot water calorifier,B1,Legionella_RA_BlockA.pdf,2024-05-09,2026-05-10,2026-05-09,Satisfactory,"Mills, Doyle and Ford",,2026-05-09,overdue,-216.0,,1,Legionella risk assessment
+FIRE-ALARM,FAP-02,asset,Fire alarm panel,B2,FA cert Science Block Jan.pdf,2026-01-14,2026-07-16,2026-07-14,Satisfactory with observations,Green LLC,,2026-07-14,overdue,-150.0,,1,Fire alarm service
+GAS,BLR-03,asset,Gas boiler,B3,gas cert admin 2025.pdf,2025-07-22,2026-07-22,2026-07-22,Satisfactory with observations,"Rogers, Young and Kelly",,2026-07-22,overdue,-142.0,,1,Gas safety check
+EICR,DB-02,asset,Distribution board,B2,EICR DB2 final v2.pdf,2021-08-03,2026-08-03,2026-08-03,Satisfactory with observations,Moore Inc,,2026-08-03,overdue,-130.0,,1,Fixed wiring test (EICR)
+ASBESTOS,B2,building,Block B - Science and Library,B2,Asbestos survey Sci+Lib.pdf,2025-09-27,2026-09-27,2026-09-27,Satisfactory,"Flynn, White and Bell",,2026-09-27,overdue,-75.0,,1,Asbestos management survey review
+GAS,BLR-01,asset,Gas boiler,B1,Gas Safe - Boiler 1.pdf,2025-10-01,2026-10-01,2026-10-01,Satisfactory,Reed-Hardy,,2026-10-01,overdue,-71.0,,1,Gas safety check
+LOLER,LIFT-01,asset,Passenger lift,B1,LOLER_Lift_Report.pdf,2026-04-15,2026-10-15,2026-10-15,Satisfactory with observations,"Chapman, Giles and Young",,2026-10-15,overdue,-57.0,,1,Lift thorough examination
+FRA,B1,building,Block A - Teaching,B1,FRA_Teaching_Block.pdf,2025-11-01,2026-11-01,2026-11-01,Satisfactory,"Smith, Thomson and Roberts",,2026-11-01,overdue,-40.0,,1,Fire risk assessment
+FIRE-ALARM,FAP-01,asset,Fire alarm panel,B1,FireAlarm_Cert_TeachingBlock.pdf,2026-06-02,2026-12-02,2026-12-02,Satisfactory,Taylor-Baxter,,2026-12-02,overdue,-9.0,,1,Fire alarm service
+ASBESTOS,B1,building,Block A - Teaching,B1,Asbestos_Survey_Teaching.pdf,2026-02-03,2027-02-03,2027-02-03,Satisfactory,"Gilbert, Burton and Franklin",,2027-02-03,in_date,54.0,,1,Asbestos management survey review
+FIRE-ALARM,FAP-03,asset,Fire alarm panel,B3,scan0043.pdf,2026-09-08,2027-03-10,2027-03-08,Satisfactory,"Brown, Hill and Howard",,2027-03-08,in_date,87.0,,1,Fire alarm service
+GAS,BLR-02,asset,Gas boiler,B2,GasSafety_ScienceBlk.pdf,2026-03-19,2027-03-19,2027-03-19,Satisfactory,Bond-Robinson,,2027-03-19,in_date,98.0,,1,Gas safety check
+EICR,DB-01,asset,Main distribution board,B1,EICR_BlockA_2022.pdf,2022-04-20,2027-04-20,2027-04-20,Satisfactory,"Harris, Burgess and Cunningham",,2027-04-20,in_date,130.0,,1,Fixed wiring test (EICR)
+ASBESTOS,B3,building,Block C - Admin and Staff,B3,ASB_AdminBlock_2026.pdf,2026-05-12,2027-05-12,2027-05-12,Satisfactory,Hill-Simpson,,2027-05-12,in_date,152.0,,1,Asbestos management survey review
+FRA,B2,building,Block B - Science and Library,B2,Fire Risk Assessment - Science.pdf,2026-07-06,2027-07-06,2027-07-06,Satisfactory,Ellis LLC,,2027-07-06,in_date,207.0,,1,Fire risk assessment
+LEGIONELLA,CAL-02,asset,Hot water calorifier,B3,Legionella RA - Kitchen.pdf,2025-11-30,2027-12-01,2027-11-30,Satisfactory with observations,Lee-Kirk,,2027-11-30,in_date,354.0,,1,Legionella risk assessment
+EICR,DB-03,asset,Distribution board,B3,EICR_AdminBlock.pdf,2025-02-11,2030-02-11,2030-02-11,Satisfactory with observations,Jones Ltd,,2030-02-11,in_date,1158.0,,1,Fixed wiring test (EICR)
