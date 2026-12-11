@@ -1,0 +1,90 @@
+---
+title: "Are our classrooms comfortable?"
+subtitle: "A temperature and occupancy study of the Mini Connected Estate, March to August 2026"
+author: "Jaswanth"
+date: today
+format:
+  html:
+    toc: true
+    embed-resources: true
+  typst:
+    toc: true
+    papersize: a4
+---
+
+## Summary
+
+We studied the temperature and people-count sensors in 15 rooms of the Mini Connected Estate on 87 school days between March and August 2026. Rooms got too warm (above 24°C) on 3 out of 4 school days (74.8%), and from May onwards almost every room overheated every day. Monday mornings start cold: 80% of Monday arrival hours were below 19°C, against 0% on other days. The Canteen was heated while empty for about 470 hours. The two most important actions are to fix overheating on summer afternoons (shading and ventilation) and to give the Canteen its own heating schedule.
+
+## 1. Why this study
+
+Children learn best when a classroom is comfortable: too warm and they get tired and lose focus, too cold and they are distracted. Heating also costs the school money and releases carbon, so heating an empty or already-warm room is waste. We used the digital twin's sensor data to find out how often rooms are uncomfortable, and when.
+
+We asked four questions:
+
+1. At what time of day are rooms too warm?
+2. On what share of school days does a room overheat?
+3. Are rooms colder on Monday mornings than on Friday mornings?
+4. How full are the rooms, and are any heated while empty?
+
+## 2. Data and method
+
+- **Data:** temperature (°C) and people-count sensors in 15 rooms across 3 buildings,
+  one reading every 15 minutes, 1 March to 31 August 2026 (262,661 temperature readings).
+  Data was fetched through the digital twin API and checked by the Module 3 data trust checker.
+- **School days only:** Monday to Friday, excluding Easter, half term and summer holidays (87 school days).
+- **Comfort band:** above **24°C** is too warm, below **19°C** is too cold.
+- **Lesson time** is 09:00 to 16:00. The **arrival hour** is 08:00 to 09:00 (first lesson 08:45).
+- **A room-day** is one room on one school day. A room-day "overheated" if any reading in lesson time was above 24°C.
+
+## 3. Findings
+
+### 3.1 Overheating peaks in the early afternoon
+
+![](figures/1_warm_by_hour.png){width=100%}
+
+The share of rooms that are too hot starts to rise at 10:00 and climbs quickly. At 12:00 it drops a little, because the children go to lunch and the classrooms are empty. After lunch it rises again, and at 14:00 it reaches its highest point: 65% of rooms, about 2 out of 3, are above 24°C. By 17:00 no rooms are too hot. The very small bars at 07:00 to 09:00 (about 1%) are the heating warming rooms up before school.
+
+### 3.2 Most school days are too warm, especially from May
+
+![](figures/2_overheating_by_month.png){width=100%}
+
+On 74.8% of room-days, at least one lesson-time reading was above 24°C. With a stricter rule (above 24°C for longer than one reading) the figure is still 67.2%, so the result does not depend on a single warm reading; giving both numbers shows the reader how sure we are. The pattern follows the seasons: 20% of room-days in March, 61% in April, and almost 100% from May to July.
+
+### 3.3 Every room is affected; the Library most
+
+![](figures/3_overheating_by_room.png){width=100%}
+
+Every room overheated on more than half of its school days. The Library was the worst at 89.4%, because its heating valve was stuck open from 9 to 29 March (hidden fault 1, found by the Module 3 trust checker). The Canteen was the best at 58.6%, because it is only full at lunchtime, so people add less heat across the day.
+
+### 3.4 Monday mornings start cold
+
+![](figures/4_monday_vs_friday.png){width=100%}
+
+At the arrival hour (08:00 to 09:00), 80% of Monday readings were below 19°C, against 0% on every other day. Monday mornings are about 1.5 hours behind other days. The heating is off all weekend, so the walls and floors cool down, and on Monday the heating has to warm the whole building (its "thermal mass") before the air feels warm.
+
+### 3.5 The Canteen is heated while empty
+
+![](figures/5_empty_but_heated.png){width=100%}
+
+The Canteen was empty for most of lesson time but still kept at 19°C or more for about 470 hours (78% of lesson time), because it shares a heating schedule with the rest of Block C but is only used at lunch. Other rooms show about 130 hours (21%), which is normal: they are empty during lunch and between 15:30 and 16:00 when the heating is still on. Overall, rooms were in use for about 63% of lesson time.
+
+## 4. Recommendations
+
+1. **Summer afternoons:** add blinds or solar film on sunny windows and open windows or run ventilation from 11:00, so rooms do not pass 24°C at 14:00 (finding 3.1, 3.2).
+2. **Monday mornings:** switch the heating to "optimum start" on Mondays, starting about 1.5 hours earlier after a weekend, so rooms reach 19°C before 08:45 (finding 3.4).
+3. **Canteen:** give the Canteen its own heating zone that only heats from 11:30 to 13:30, saving most of the ~470 hours of empty heating (finding 3.5).
+4. **Library:** make sure the stuck heating valve was replaced and add an automatic alert for rooms that stay warm at night (Module 5) (finding 3.3).
+
+## 5. Limitations (how sure are we?)
+
+- The data is simulated, so rooms behave more alike than real rooms would.
+- Times are in UTC, because the BMS clock does not change for summer time, so in summer the real clock time is one hour later.
+- Room "capacity" is the highest people count we saw, not the real number of seats.
+- One 15-minute reading above 24°C counts as overheating; the strict version (67.2%) shows the result still holds.
+- Block B lost 2 days of data during the network outage in June; those room-days are left out.
+- We only have 6 months, with no winter heating season and no outdoor temperature in the analysis.
+
+## 6. Next steps
+
+Next, we will add real room capacities from the BIM model and repeat the study over a full year including winter. The early warning system in Module 5 will watch these same sensors live, so a problem like the Library valve is flagged within minutes instead of being found weeks later.

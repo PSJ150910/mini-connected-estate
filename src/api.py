@@ -222,3 +222,37 @@ def audit_log(
 def home():
     """Opening the main address sends you to the /docs page."""
     return RedirectResponse(url="/docs")
+# ---------------------------------------------------------------
+# MODULE 4: room readings for analysis
+# ---------------------------------------------------------------
+@app.get("/rooms")
+def list_rooms(session: SessionDep):
+    """All rooms on the campus (id, name, building)."""
+    return session.exec(select(Room).order_by(Room.id)).all()
+
+
+@app.get("/rooms/{room_id}/readings")
+def get_room_readings(
+    room_id: str,
+    session: SessionDep,
+    measure: str = "ZoneTemp",
+    start: datetime | None = None,
+    end: datetime | None = None,
+):
+    """Every reading of ONE measure in ONE room, oldest first.
+
+    measure: ZoneTemp (temperature C), Occ (people), CO2 (ppm)
+    """
+    if session.get(Room, room_id) is None:
+        raise HTTPException(status_code=404, detail=f"No room called {room_id}")
+    query = (
+        select(Reading.timestamp, Reading.value)
+        .join(Sensor)
+        .where(Sensor.room_id == room_id, Sensor.measure == measure)
+        .order_by(Reading.timestamp)
+    )
+    if start:
+        query = query.where(Reading.timestamp >= as_utc(start))
+    if end:
+        query = query.where(Reading.timestamp < as_utc(end))
+    return [{"timestamp": t, "value": v} for t, v in session.exec(query)]

@@ -15,3 +15,6 @@ __pycache__/
 Thumbs.db
 data/twin.db
 data/processed/
+reports/.quarto/
+.claude/
+notebooks/newplot.png
