@@ -13,6 +13,9 @@ STEPS = [
     "score_matching.py",  # 4. mark the matching against the answer key
     "audit.py",  # 5. start the audit log (Module 3)
     "quality_report.py",  # 6. data trust checks and scores (Module 3)
+    "make_brick.py",  # 7. Brick model: which AHU feeds which room (used by root cause)
+    "baselines.py",  # 8. what "normal" looks like (Module 5)
+    "detect_history.py",  # 9. early warning rules over the history (Module 5)
 ]
 
 for step in STEPS:

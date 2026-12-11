@@ -93,3 +93,42 @@ class Alias(SQLModel, table=True):
     official_id: str
     confidence: int
     method: str
+
+
+# ---------------------------------------------------------------
+# MODULE 5: early warning
+# ---------------------------------------------------------------
+class LiveReading(SQLModel, table=True):
+    """A reading that arrived through the live MQTT stream (Module 5).
+    Kept apart from the historical Reading table so a replay never overwrites history."""
+
+    sensor_id: str = Field(foreign_key="sensor.id", primary_key=True)
+    received_at: datetime = Field(primary_key=True)  # when OUR twin received it
+    timestamp: datetime  # the time the sensor says it measured
+    value: float
+    # (sensor + received time) is the key, so in PostgreSQL this table can become a
+    #  TimescaleDB "hypertable", which is built for exactly this kind of time data)
+
+
+class Alert(SQLModel, table=True):
+    """Something unusual that a person should look at."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    rule: str  # "TEMP-HIGH", "ENERGY-HIGH", "FLATLINE", "SILENT", "DRIFT", "ML-ODD"
+    source: str  # "history" (batch job) or "live" (MQTT stream)
+    status: str = "open"  # "open" or "closed"
+    severity: str  # "high", "medium", "low"
+    building_id: str | None = Field(default=None, foreign_key="building.id")
+    room_id: str | None = Field(default=None, foreign_key="room.id")
+    asset_id: str | None = Field(default=None, foreign_key="asset.id")
+    sensor_id: str | None = None
+    started: datetime
+    ended: datetime | None = None
+    raised_at: datetime  # when the twin raised it
+    readings: int  # how many readings were unusual
+    worst_value: float | None = None
+    expected_value: float | None = None
+    message: str
+    extra_kwh: float | None = None  # wasted energy
+    extra_cost_gbp: float | None = None
+    extra_co2_kg: float | None = None

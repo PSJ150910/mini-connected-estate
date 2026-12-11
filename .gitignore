@@ -18,3 +18,4 @@ data/processed/
 reports/.quarto/
 .claude/
 notebooks/newplot.png
+reports/figures/*.html

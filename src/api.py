@@ -9,14 +9,16 @@ By default it reads data/twin.db (SQLite). To use PostgreSQL in Docker instead:
 
 import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, desc, select
 
 from models import (
+    Alert,
     Alias,
     Asset,
     Building,
@@ -27,6 +29,7 @@ from models import (
     Sensor,
     WorkOrder,
 )
+from root_cause import build_context
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///data/twin.db")
 engine = create_engine(DATABASE_URL)
@@ -256,3 +259,86 @@ def get_room_readings(
     if end:
         query = query.where(Reading.timestamp < as_utc(end))
     return [{"timestamp": t, "value": v} for t, v in session.exec(query)]
+
+# ---------------------------------------------------------------
+# MODULE 5: early warning and root cause
+# ---------------------------------------------------------------
+DOCS_FOLDER = Path(__file__).resolve().parent.parent / "data" / "raw" / "docs"
+
+
+@app.get("/alerts")
+def list_alerts(
+    session: SessionDep,
+    status: str | None = "open",
+    rule: str | None = None,
+    source: str | None = None,
+    building_id: str | None = None,
+    limit: int = 50,
+):
+    """Alerts, newest first. Filters: status=open|closed|all, rule=TEMP-HIGH, source=live|history."""
+    query = select(Alert)
+    if status and status != "all":
+        query = query.where(Alert.status == status)
+    if rule:
+        query = query.where(Alert.rule == rule)
+    if source:
+        query = query.where(Alert.source == source)
+    if building_id:
+        query = query.where(Alert.building_id == building_id)
+    return session.exec(query.order_by(desc(Alert.raised_at), desc(Alert.id)).limit(limit)).all()
+
+
+@app.get("/alerts/summary")
+def alerts_summary(session: SessionDep):
+    """How many open alerts per rule, and what the open ones cost."""
+    alerts = session.exec(select(Alert).where(Alert.status == "open")).all()
+    by_rule = {}
+    for a in alerts:
+        by_rule[a.rule] = by_rule.get(a.rule, 0) + 1
+    return {
+        "open_alerts": len(alerts),
+        "by_rule": by_rule,
+        "extra_kwh": round(sum(a.extra_kwh or 0 for a in alerts), 1),
+        "extra_cost_gbp": round(sum(a.extra_cost_gbp or 0 for a in alerts), 2),
+        "extra_co2_kg": round(sum(a.extra_co2_kg or 0 for a in alerts), 1),
+    }
+
+
+def alert_or_404(session, alert_id):
+    alert = session.get(Alert, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail=f"No alert number {alert_id}")
+    return alert
+
+
+@app.get("/alerts/{alert_id}")
+def get_alert(alert_id: int, session: SessionDep):
+    return alert_or_404(session, alert_id)
+
+
+@app.get("/alerts/{alert_id}/context")
+def get_alert_context(alert_id: int, session: SessionDep):
+    """ONE CLICK from alert to root cause: suspects, evidence, repair history, manuals, cost."""
+    return build_context(session, alert_or_404(session, alert_id))
+
+
+@app.post("/alerts/{alert_id}/close")
+def close_alert(alert_id: int, session: SessionDep, note: str = ""):
+    """Mark an alert as dealt with (a person decides, not the computer)."""
+    alert = alert_or_404(session, alert_id)
+    alert.status = "closed"
+    if note:
+        alert.message += f" | Closed: {note}"
+    session.add(alert)
+    session.commit()
+    session.refresh(alert)
+    return alert
+
+
+@app.get("/documents/{file_name}")
+def open_document(file_name: str):
+    """Open a manual or certificate PDF in the browser."""
+    path = (DOCS_FOLDER / file_name).resolve()
+    if path.parent != DOCS_FOLDER.resolve() or not path.exists():  # no "../" tricks
+        raise HTTPException(status_code=404, detail=f"No document called {file_name}")
+    return FileResponse(path, media_type="application/pdf")

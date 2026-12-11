@@ -1,5 +1,6 @@
 # Docker Compose: describes the "containers" (mini computers) our project needs.
 # Start with:  docker compose up -d      Stop with:  docker compose down
+# Start only one:  docker compose up -d mqtt
 services:
   db:
     image: timescale/timescaledb:latest-pg17   # PostgreSQL 17 + TimescaleDB, ready-made
@@ -12,6 +13,14 @@ services:
       - "5432:5432"   # laptop port : container port
     volumes:
       - twin-data:/var/lib/postgresql/data   # keeps the data when the container stops
+
+  mqtt:   # Module 5: the MQTT "post office" that sensors publish to
+    image: eclipse-mosquitto:2
+    container_name: twin-mqtt
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
 volumes:
   twin-data:
