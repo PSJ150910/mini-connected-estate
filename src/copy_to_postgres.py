@@ -55,6 +55,9 @@ TABLES = {  # table name -> its date columns
     "documentlink": [],
     "workorder": ["raised", "completed"],
     "reading": ["timestamp"],
+    # Module 6: the compliance register
+    "compliancetype": [],
+    "certificate": ["issued", "expires_printed", "expires_by_rule"],
 }
 for table, date_columns in TABLES.items():
     start = time.time()

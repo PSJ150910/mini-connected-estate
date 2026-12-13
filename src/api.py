@@ -7,8 +7,9 @@ By default it reads data/twin.db (SQLite). To use PostgreSQL in Docker instead:
     $env:DATABASE_URL = "postgresql+pg8000://twin:twin_local_only@localhost:5432/twin"
 """
 
+import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -17,6 +18,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, desc, select
 
+import compliance
 from models import (
     Alert,
     Alias,
@@ -342,3 +344,96 @@ def open_document(file_name: str):
     if path.parent != DOCS_FOLDER.resolve() or not path.exists():  # no "../" tricks
         raise HTTPException(status_code=404, detail=f"No document called {file_name}")
     return FileResponse(path, media_type="application/pdf")
+
+
+# ---------------------------------------------------------------
+# MODULE 6: compliance register (the golden thread)
+# ---------------------------------------------------------------
+def compliance_register(session, as_of):
+    """Build the register fresh for the date asked (default: today)."""
+    tables = compliance.read_tables(session.get_bind())
+    return tables, compliance.build_register(tables, as_of)
+
+
+def as_records(frame):
+    """A pandas table -> JSON-friendly list of dicts (dates as 2026-12-02, gaps as null)."""
+    return json.loads(frame.to_json(orient="records", date_format="iso", date_unit="s"))
+
+
+def with_links(records):
+    for r in records:
+        r["pdf"] = f"/documents/{r['certificate']}" if r.get("certificate") else None
+        for key in ("due", "issued", "expires_printed", "expires_by_rule", "as_of"):
+            if r.get(key):
+                r[key] = r[key][:10]
+    return records
+
+
+@app.get("/compliance")
+def get_compliance(
+    session: SessionDep,
+    building: str | None = None,
+    status: str | None = None,
+    check: str | None = None,
+    as_of: date | None = None,
+):
+    """The compliance register: every required check, its current certificate and status.
+    status = missing, overdue, due_soon or in_date. check = GAS, FRA, EICR ..."""
+    _, register = compliance_register(session, as_of)
+    if building:
+        register = register[register["building_id"] == building]
+    if status:
+        register = register[register["status"] == status]
+    if check:
+        register = register[register["compliance_type"] == check.upper()]
+    counts = register["status"].value_counts().to_dict()
+    return {"as_of": str(as_of or date.today()), "counts": counts, "items": with_links(as_records(register))}
+
+
+@app.get("/compliance/expiring")
+def get_expiring(session: SessionDep, days: int = 30, as_of: date | None = None):
+    """Certificates that run out in the next N days (book the contractor now).
+    Already overdue ones are in /compliance?status=overdue."""
+    _, register = compliance_register(session, as_of)
+    soon = compliance.expiring(register, days)
+    return {"as_of": str(as_of or date.today()), "days": days, "count": len(soon),
+            "items": with_links(as_records(soon))}  # fmt: skip
+
+
+@app.get("/compliance/matrix")
+def get_matrix(session: SessionDep, as_of: date | None = None):
+    """Estate-wide view: for each building and each check, the worst status."""
+    tables, register = compliance_register(session, as_of)
+    grid = compliance.matrix(register, tables["types"], tables["buildings"])
+    scores = compliance.building_scores(register)
+    return {
+        "as_of": str(as_of or date.today()),
+        "matrix": grid.to_dict(orient="index"),
+        "compliance_percent": scores["compliance_%"].to_dict(),
+    }
+
+
+@app.get("/compliance/types")
+def get_compliance_types(session: SessionDep):
+    """What the law requires, how often, and why."""
+    return rows(session, "SELECT * FROM compliancetype ORDER BY code")
+
+
+@app.get("/compliance/history/{entity_id}")
+def get_certificate_history(entity_id: str, session: SessionDep):
+    """The golden thread for one asset or building: EVERY certificate ever filed
+    (current, superseded and withdrawn), oldest first, plus the audit log entries."""
+    certs = rows(
+        session,
+        "SELECT * FROM certificate WHERE entity_id = :e ORDER BY compliance_type, issued",
+        e=entity_id,
+    )
+    if not certs:
+        raise HTTPException(status_code=404, detail=f"No certificates for {entity_id}")
+    ids = [c["id"] for c in certs]
+    log = [
+        r
+        for r in rows(session, "SELECT * FROM audit_log WHERE table_name = 'certificate' ORDER BY id")
+        if r["record_id"] in ids
+    ]
+    return {"entity_id": entity_id, "certificates": certs, "audit_log": log}

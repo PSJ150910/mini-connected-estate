@@ -132,3 +132,42 @@ class Alert(SQLModel, table=True):
     extra_kwh: float | None = None  # wasted energy
     extra_cost_gbp: float | None = None
     extra_co2_kg: float | None = None
+
+
+# ---------------------------------------------------------------
+# MODULE 6: compliance register (the golden thread)
+# ---------------------------------------------------------------
+class ComplianceType(SQLModel, table=True):
+    """One kind of check the law requires, and how often (from data/reference)."""
+
+    code: str = Field(primary_key=True)  # "GAS"
+    name: str  # "Gas safety check"
+    applies_to: str  # an asset type ("BLR") or "building"
+    frequency_months: int  # 12
+    document_pattern: str  # words that identify the certificate, "gas safety"
+    legislation: str
+    why_it_matters: str
+
+
+class Certificate(SQLModel, table=True):
+    """One compliance certificate, with the facts READ OUT OF the PDF.
+    Rows are never deleted: an old certificate becomes 'superseded', a wrong one
+    'withdrawn'. That history is what makes the thread traceable."""
+
+    id: str = Field(primary_key=True)  # the PDF file name
+    compliance_type: str = Field(foreign_key="compliancetype.code")
+    entity_id: str  # "BLR-02" or "B2": the ONE ID from Module 2
+    entity_kind: str  # "asset" or "building"
+    building_id: str = Field(foreign_key="building.id")
+    cert_no: str
+    issuer: str
+    engineer: str
+    result: str  # "Satisfactory", "Satisfactory with observations", ...
+    area_text: str  # what the certificate calls the asset
+    issued: datetime  # date of inspection
+    expires_printed: datetime | None  # "Next inspection due" as printed
+    expires_by_rule: datetime  # issued + the legal frequency
+    state: str = "current"  # "current", "superseded" or "withdrawn"
+    superseded_by: str | None = None
+    file_sha256: str  # fingerprint of the PDF: proves the file was not changed
+    warnings: str = ""  # anything odd found while reading the PDF
