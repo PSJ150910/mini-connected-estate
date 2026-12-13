@@ -1,0 +1,9 @@
+asset_type,label,ifc_class,predefined_type,group
+AHU,Air handling units,IFCUNITARYEQUIPMENT,AIRHANDLER,needs_manual
+BLR,Boilers,IFCBOILER,,needs_manual
+CAL,Hot water calorifiers,IFCTANK,STORAGE,maintainable
+DB,Distribution boards,IFCELECTRICDISTRIBUTIONBOARD,,maintainable
+FAP,Fire alarm panels,IFCALARM,,maintainable
+MTR,Energy meters,IFCFLOWMETER,,maintainable
+PV,Solar PV arrays,IFCSOLARDEVICE,,needs_manual
+LIFT,Lifts,IFCTRANSPORTELEMENT,ELEVATOR,needs_manual

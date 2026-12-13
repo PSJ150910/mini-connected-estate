@@ -1,0 +1,14 @@
+tag,field,new_value,source
+AHU-03,service_interval_months,12,Contractor resubmission 2026-12-14: interval typed as text
+BLR-02,serial_number,EVX150-1907-0447,Read off the boiler data plate on site
+BLR-02,om_manual,Boiler_manual_Evomax.pdf,Same Evomax manual covers all three boilers
+CAL-02,installation_date,2019-05-13,Contractor resubmission: date in YYYY-MM-DD
+DB-03,service_interval_months,60,EICR every 5 years (BS 7671)
+FAP-02,manufacturer,Advanced,Read off the panel label
+LIFT-01,tag_in_model,LIFT-01,Use the estate ID not the site nickname
+PV-01,manufacturer,SMA Solar Technology,Solar installer handover pack
+PV-01,model,30 kWp array with Sunny Tripower 25000TL,Solar installer handover pack
+PV-01,serial_number,SMA-STP25-3011923344,Solar installer handover pack
+PV-01,installation_date,2023-06-30,Solar installer handover pack
+PV-01,service_interval_months,12,Solar installer handover pack
+PV-01,om_manual,Solar PV handover pack.pdf,Solar installer handover pack

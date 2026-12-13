@@ -1,0 +1,21 @@
+tag,tag_in_model,manufacturer,model,serial_number,installation_date,service_interval_months,om_manual
+AHU-01,AHU-01,Daikin,D-AHU Modular R 08,DK-AHU-190811-01,2019-08-01,6,O&M_AHU_1_2.pdf
+AHU-02,AHU-02,Daikin,D-AHU Modular R 08,DK-AHU-190811-02,2019-08-01,6,O&M_AHU_1_2.pdf
+AHU-03,AHU-03,Daikin,D-AHU Modular R 10,DK-AHU-190812-07,2019-08-01,12 months,AHU3_manual.pdf
+AHU-04,AHU-04,Daikin,D-AHU Modular R 06,DK-AHU-200115-03,2020-01-15,6,AHU Admin O&M.pdf
+BLR-01,BLR-01,Ideal Heating,Evomax 2 150,EVX150-1907-0441,2019-08-01,12,Boiler_manual_Evomax.pdf
+BLR-02,BLR-02,Ideal Heating,Evomax 2 150,,2019-08-01,12,
+BLR-03,BLR-03,Ideal Heating,Evomax 2 150,EVX150-1907-0452,2019-08-01,12,Boiler_manual_Evomax.pdf
+CAL-01,CAL-01,Andrews Water Heaters,Maxxflo EVO 300L,AWH-MX300-77812,2019-08-01,12,
+CAL-02,CAL-02,Andrews Water Heaters,Maxxflo EVO 200L,AWH-MX200-77930,13/05/2019,12,
+DB-01,DB-01,Schneider Electric,Acti9 Isobar P,SE-ISB-1908-1101,2019-08-01,60,
+DB-02,DB-02,Schneider Electric,Acti9 Isobar P,SE-ISB-1908-1102,2019-08-01,60,
+DB-03,DB-03,Schneider Electric,Acti9 Isobar P,SE-ISB-1908-1103,2019-08-01,0,
+FAP-01,FAP-01,Advanced,MxPro 5 (4 loop),ADV-MX5-55021,2019-08-01,6,
+FAP-02,FAP-02,,MxPro 5 (2 loop),ADV-MX5-55022,2019-08-01,6,
+FAP-03,FAP-03,Advanced,MxPro 5 (2 loop),ADV-MX5-55023,2019-08-01,6,
+MTR-01,MTR-01,Elster,A1700 CT meter,ELS-A17-901334,2019-08-01,60,
+MTR-02,MTR-02,Elster,A1700 CT meter,ELS-A17-901335,2019-08-01,60,
+MTR-03,MTR-03,Elster,A1700 CT meter,ELS-A17-901336,2019-08-01,60,
+PV-01,PV-01,,,,,,
+LIFT-01,Lift 1,Stannah,Midilift MRL 630kg,STN-ML630-24418,2019-08-01,6,Lift_OM_Manual.pdf

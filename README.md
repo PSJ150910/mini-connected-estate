@@ -12,7 +12,7 @@ A learning project where I build a working digital twin of a small school campus
 - Show it all on a dashboard and answer questions with a local AI assistant
 
 ## Status
-Modules 0 to 6 of 10 done. Latest: Module 6, a compliance register (the golden thread) that reads certificates out of PDFs and shows an estate-wide matrix of gaps and expiries. See `docs/journal-module-6.md`.
+Modules 0 to 7 of 10 done. Latest: Module 7, a BIM-to-FM handover validator that checks the building model against an IDS requirements file with ifctester and writes a pass/fail report (HTML, PDF, BCF) and a `/handover/validate` API. See `docs/journal-module-7.md`.
 
 ## Tech stack
 Python 3.12, uv, Git and GitHub, Docker, VS Code, Ruff
