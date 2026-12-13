@@ -18,6 +18,7 @@ STEPS = [
     "detect_history.py",  # 9. early warning rules over the history (Module 5)
     "load_compliance.py",  # 10. certificates read from the PDFs (Module 6)
     "compliance_report.py",  # 11. register, matrix and expiry list (Module 6)
+    "handover_report.py",  # 12. BIM-to-FM handover check of campus_handover.ifc (Module 7)
 ]
 
 for step in STEPS:

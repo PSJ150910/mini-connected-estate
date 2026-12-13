@@ -9,16 +9,20 @@ By default it reads data/twin.db (SQLite). To use PostgreSQL in Docker instead:
 
 import json
 import os
+import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse, RedirectResponse
+import ifcopenshell
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlmodel import Session, create_engine, desc, select
 
 import compliance
+import handover
+import handover_report
 from models import (
     Alert,
     Alias,
@@ -437,3 +441,52 @@ def get_certificate_history(entity_id: str, session: SessionDep):
         if r["record_id"] in ids
     ]
     return {"entity_id": entity_id, "certificates": certs, "audit_log": log}
+
+
+# ---------------------------------------------------------------
+# MODULE 7: BIM-to-FM handover validator
+# ---------------------------------------------------------------
+MAX_IFC_BYTES = 100 * 1024 * 1024  # 100 MB is plenty for one building model
+
+
+@app.get("/handover/requirements")
+def get_handover_requirements():
+    """Download the IDS file: the agreed list of data every asset must carry at handover."""
+    return FileResponse(handover.IDS_PATH, media_type="application/xml", filename=handover.IDS_PATH.name)
+
+
+@app.post("/handover/validate")
+def validate_handover(file: UploadFile, report: Literal["json", "html", "pdf"] = "json"):
+    """Upload an IFC model; get back PASS or FAIL against the handover requirements.
+    report=json (default) for programs, html or pdf for people."""
+    if not (file.filename or "").lower().endswith(".ifc"):
+        raise HTTPException(status_code=400, detail="Please upload an .ifc file")
+    content = file.file.read()
+    if len(content) > MAX_IFC_BYTES:
+        raise HTTPException(status_code=413, detail="IFC file is larger than 100 MB")
+
+    with tempfile.TemporaryDirectory() as folder:
+        ifc_path = Path(folder) / Path(file.filename).name
+        ifc_path.write_bytes(content)
+        try:
+            model = ifcopenshell.open(str(ifc_path))
+        except Exception as error:  # not a readable IFC file
+            raise HTTPException(status_code=400, detail=f"Could not read the IFC file: {error}") from error
+
+        if report == "json":
+            _, results, specs = handover.validate(model)
+            failures = results[results["status"] == "fail"]
+            return {
+                "file": file.filename,
+                **handover.summarise(results, specs),
+                "asset_types": as_records(specs),
+                "failures": as_records(failures[["asset", "req_id", "requirement", "reason", "global_id"]]),
+            }
+        _, _, _, out_dir = handover_report.run(ifc_path, Path(folder) / "report")
+        if report == "html":
+            return HTMLResponse((out_dir / "handover_report.html").read_text(encoding="utf-8"))
+        return Response(
+            (out_dir / "handover_report.pdf").read_bytes(),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{ifc_path.stem}_handover.pdf"'},
+        )

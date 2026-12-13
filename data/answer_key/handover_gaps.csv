@@ -1,0 +1,14 @@
+tag,property,problem
+AHU-03,ServiceIntervalMonths,"Typed as text (""12 months"") instead of a whole number"
+BLR-02,SerialNumber,Missing
+BLR-02,OMManual,Missing
+CAL-02,InstallationDate,Wrong format (13/05/2019 instead of 2019-05-13)
+DB-03,ServiceIntervalMonths,Out of range (0 months)
+FAP-02,Manufacturer,Missing
+LIFT-01,Tag,"Site nickname ""Lift 1"" instead of the estate ID"
+PV-01,Manufacturer,Missing (solar installer sent nothing)
+PV-01,ModelLabel,Missing
+PV-01,SerialNumber,Missing
+PV-01,InstallationDate,Missing
+PV-01,ServiceIntervalMonths,Missing
+PV-01,OMManual,Missing
