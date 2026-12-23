@@ -10,7 +10,7 @@ By default it reads data/twin.db (SQLite). To use PostgreSQL in Docker instead:
 import json
 import os
 import tempfile
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -18,7 +18,7 @@ import ifcopenshell
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy import text
-from sqlmodel import Session, create_engine, desc, select
+from sqlmodel import Session, create_engine, desc, func, select
 
 import compliance
 import handover
@@ -30,6 +30,7 @@ from models import (
     Building,
     Document,
     DocumentLink,
+    LiveReading,
     Reading,
     Room,
     Sensor,
@@ -490,3 +491,133 @@ def validate_handover(file: UploadFile, report: Literal["json", "html", "pdf"] =
             media_type="application/pdf",
             headers={"Content-Disposition": f'inline; filename="{ifc_path.stem}_handover.pdf"'},
         )
+
+
+# ---------------------------------------------------------------
+# MODULE 8: what the dashboard and the 3D viewer ask for
+# ---------------------------------------------------------------
+MODEL_FILES = {
+    "campus": Path("data/raw/ifc/campus.ifc"),
+    "handover": Path("data/raw/ifc/campus_handover.ifc"),
+}
+LIVE_WINDOW = timedelta(seconds=60)  # a live reading older than this is not "now" any more
+STALE_AFTER = timedelta(hours=1)  # a recorded reading older than this does not count as current
+
+
+def newest_live(session):
+    """When did the last live MQTT reading arrive? (None = never)"""
+    received = session.exec(select(func.max(LiveReading.received_at))).one()
+    return as_utc(received) if received else None
+
+
+def is_live(session):
+    newest = newest_live(session)
+    return newest is not None and datetime.now(UTC) - newest < LIVE_WINDOW
+
+
+def latest_value(session, sensor_id, at, live):
+    """The newest reading of one sensor: from the live stream, or recorded at the moment `at`.
+    Returns None if the sensor was silent, so old numbers are never shown as current."""
+    if live:
+        table, clock, now, max_age = LiveReading, LiveReading.received_at, datetime.now(UTC), LIVE_WINDOW
+    else:
+        table, clock, now, max_age = Reading, Reading.timestamp, at, STALE_AFTER
+    return session.exec(
+        select(table)
+        .where(table.sensor_id == sensor_id, clock <= now, clock >= now - max_age)
+        .order_by(desc(clock))
+    ).first()
+
+
+def choose_moment(session, at):
+    """No `at` = live if the stream is running, otherwise the last recorded moment."""
+    live = at is None and is_live(session)
+    if at is None and not live:
+        at = session.exec(select(func.max(Reading.timestamp))).one()
+    return (as_utc(at) if at else None), live
+
+
+@app.get("/twin/status")
+def twin_status(session: SessionDep):
+    """Is the live stream running, and which dates have recorded data?"""
+    first, last = session.exec(select(func.min(Reading.timestamp), func.max(Reading.timestamp))).one()
+    return {
+        "live": is_live(session),
+        "last_live_reading": newest_live(session),
+        "history_start": as_utc(first) if first else None,
+        "history_end": as_utc(last) if last else None,
+    }
+
+
+@app.get("/twin/rooms")
+def twin_rooms(session: SessionDep, at: datetime | None = None):
+    """Every room with its temperature, CO2 and people at one moment (default: now).
+    This is what colours the 3D model."""
+    at, live = choose_moment(session, at)
+    sensors = {}
+    for s in session.exec(select(Sensor).where(Sensor.room_id.is_not(None))):
+        sensors.setdefault(s.room_id, {})[s.measure] = s.id
+    result = []
+    for room in session.exec(select(Room).order_by(Room.id)):
+        entry = {"id": room.id, "name": room.name, "building_id": room.building_id, "timestamp": None}
+        mine = sensors.get(room.id, {})
+        entry["has_sensors"] = bool(mine)
+        for field, measure in (("temperature", "ZoneTemp"), ("co2", "CO2"), ("people", "Occ")):
+            reading = latest_value(session, mine[measure], at, live) if measure in mine else None
+            entry[field] = reading.value if reading else None
+            if reading:
+                entry["timestamp"] = as_utc(reading.timestamp)
+        result.append(entry)
+    return {"source": "live" if live else "recorded", "at": at, "rooms": result}
+
+
+@app.get("/twin/rooms/{room_id}/trend")
+def twin_room_trend(room_id: str, session: SessionDep, at: datetime | None = None, hours: int = 24):
+    """The last hours of every measure in one room, up to one moment (default: now)."""
+    if session.get(Room, room_id) is None:
+        raise HTTPException(status_code=404, detail=f"No room called {room_id}")
+    at, live = choose_moment(session, at)
+    trend = {}
+    for sensor in session.exec(select(Sensor).where(Sensor.room_id == room_id)):
+        if live:  # the replay may have been restarted: keep the newest value for each time
+            since = datetime.now(UTC) - timedelta(minutes=10)
+            query = (
+                select(LiveReading.timestamp, LiveReading.value)
+                .where(LiveReading.sensor_id == sensor.id, LiveReading.received_at >= since)
+                .order_by(LiveReading.received_at)
+            )
+        else:
+            query = select(Reading.timestamp, Reading.value).where(
+                Reading.sensor_id == sensor.id,
+                Reading.timestamp <= at,
+                Reading.timestamp > at - timedelta(hours=hours),
+            )
+        points = {as_utc(t): v for t, v in session.exec(query)}
+        trend[sensor.measure] = [{"timestamp": t, "value": points[t]} for t in sorted(points)]
+    return {"source": "live" if live else "recorded", "at": at, "trend": trend}
+
+
+@app.get("/rooms/{room_id}/work-orders")
+def get_room_work_orders(room_id: str, session: SessionDep, before: datetime | None = None):
+    """Repair jobs raised for one room, newest first. before = only jobs already raised by then."""
+    if session.get(Room, room_id) is None:
+        raise HTTPException(status_code=404, detail=f"No room called {room_id}")
+    query = select(WorkOrder).where(WorkOrder.room_id == room_id).order_by(desc(WorkOrder.raised))
+    if before:
+        query = query.where(WorkOrder.raised <= as_utc(before))
+    return session.exec(query).all()
+
+
+@app.get("/assets")
+def list_assets(session: SessionDep, building_id: str | None = None):
+    """All equipment on the campus."""
+    query = select(Asset).order_by(Asset.id)
+    if building_id:
+        query = query.where(Asset.building_id == building_id)
+    return session.exec(query).all()
+
+
+@app.get("/models/{name}")
+def get_model(name: Literal["campus", "handover"]):
+    """Download a building model (IFC) for the 3D viewer."""
+    return FileResponse(MODEL_FILES[name], media_type="application/x-step", filename=MODEL_FILES[name].name)
