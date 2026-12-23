@@ -617,6 +617,18 @@ def list_assets(session: SessionDep, building_id: str | None = None):
     return session.exec(query).all()
 
 
+# ---------------------------------------------------------------
+# MODULE 9: what the chat assistant asks for
+# ---------------------------------------------------------------
+@app.get("/work-orders")
+def list_work_orders(session: SessionDep, status: str | None = None, limit: int = 500):
+    """Repair jobs of the whole campus, newest first. status = Open, On Hold, Completed or Cancelled."""
+    query = select(WorkOrder).order_by(desc(WorkOrder.raised)).limit(limit)
+    if status:
+        query = query.where(WorkOrder.status == status)
+    return session.exec(query).all()
+
+
 @app.get("/models/{name}")
 def get_model(name: Literal["campus", "handover"]):
     """Download a building model (IFC) for the 3D viewer."""

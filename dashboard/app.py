@@ -18,6 +18,7 @@ st.set_page_config(page_title="Greenfield Academy twin", page_icon="🏫", layou
 page = st.navigation(
     [
         st.Page("views/estate.py", title="Estate overview", icon="🏫", default=True),
+        st.Page("views/chat.py", title="Ask the building", icon="💬"),
         st.Page("views/building.py", title="Building", icon="🏢"),
         st.Page("views/room.py", title="Room", icon="🚪"),
         st.Page("views/alerts.py", title="Alerts", icon="🚨"),
