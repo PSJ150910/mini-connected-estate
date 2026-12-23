@@ -1,0 +1,11 @@
+# Settings for the dashboard (Streamlit reads this file by itself)
+[server]
+headless = true   # do not try to open a browser from inside Ubuntu; we open it ourselves
+address = "localhost"   # only this laptop can open it
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#257de0"

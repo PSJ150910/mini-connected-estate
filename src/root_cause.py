@@ -211,7 +211,9 @@ def explain_temp_high(session, alert):
             )
         ).all()
     }
-    values = sensor_values(session, list(temp_ids.values()), start, end)
+    # A live alert must be judged on the live readings, not on what history says for that time
+    find_values = live_or_history if alert.source == "live" else sensor_values
+    values = find_values(session, list(temp_ids.values()), start, end)
     if not values.empty:
         avg = values.groupby("sensor_id")["value"].mean()
         mine = avg.get(temp_ids[alert.room_id])

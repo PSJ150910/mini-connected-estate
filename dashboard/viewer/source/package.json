@@ -1,0 +1,16 @@
+{
+  "name": "campus-viewer",
+  "private": true,
+  "description": "3D IFC viewer for the dashboard. Only needed if you CHANGE viewer.js: npm install && npm run build",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild viewer.js --bundle --minify --format=esm --outfile=../frontend/viewer.js && cp node_modules/web-ifc/web-ifc.wasm ../frontend/"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "web-ifc": "0.0.81"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}

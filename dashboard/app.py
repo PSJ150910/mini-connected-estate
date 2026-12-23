@@ -1,0 +1,74 @@
+"""THE DASHBOARD: the screen a facilities manager looks at (the front end).
+
+Needs the API running in another window:
+    uv run python -m uvicorn api:app --app-dir src
+Then:
+    uv run streamlit run dashboard/app.py
+and open http://localhost:8501
+"""
+
+from datetime import date, time
+
+import streamlit as st
+import ui
+from api_client import get_now
+
+st.set_page_config(page_title="Greenfield Academy twin", page_icon="🏫", layout="wide")
+
+page = st.navigation(
+    [
+        st.Page("views/estate.py", title="Estate overview", icon="🏫", default=True),
+        st.Page("views/building.py", title="Building", icon="🏢"),
+        st.Page("views/room.py", title="Room", icon="🚪"),
+        st.Page("views/alerts.py", title="Alerts", icon="🚨"),
+        st.Page("views/quality.py", title="Data quality", icon="✅"),
+        st.Page("views/compliance.py", title="Compliance", icon="📜"),
+        st.Page("views/handover.py", title="Handover", icon="🤝"),
+    ]
+)
+
+# ---------------------------------------------------------------
+# SIDEBAR: which moment do we look at? Same choice for every page.
+# ---------------------------------------------------------------
+# A cold Wednesday in March while the Library heating valve was stuck (hidden fault 1)
+st.session_state.setdefault("time_mode", "Recorded")
+st.session_state.setdefault("replay_day", date(2026, 3, 18))
+st.session_state.setdefault("replay_time", time(11, 0))
+
+with st.sidebar:
+    st.radio(
+        "Show me",
+        ["Recorded", "Live"],
+        key="time_mode",
+        captions=["Pick a day from the sensor history", "Needs the live stream (Module 5)"],
+    )
+    if st.session_state["time_mode"] == "Recorded":
+        status = get_now("/twin/status")
+        st.date_input(
+            "Day",
+            key="replay_day",
+            min_value=date.fromisoformat(status["history_start"][:10]),
+            max_value=date.fromisoformat(status["history_end"][:10]),
+            format="DD/MM/YYYY",
+        )
+        st.slider("Time (UTC)", time(0, 0), time(23, 45), key="replay_time")
+
+
+@st.fragment(run_every=3)
+def alert_watch():
+    """Runs by itself every 3 seconds on every page: pops up a message when an alert arrives."""
+    alerts = get_now("/alerts", limit=200)
+    newest = max((a["id"] for a in alerts), default=0)
+    seen = st.session_state.setdefault("newest_alert_seen", newest)
+    for alert in alerts:
+        if alert["id"] > seen:
+            st.toast(f"**{ui.RULE_NAMES.get(alert['rule'], alert['rule'])}**: {alert['message']}", icon="🚨")
+    st.session_state["newest_alert_seen"] = max(newest, seen)
+    st.markdown(f"🚨 **{len(alerts)} open alerts**")
+
+
+with st.sidebar:
+    st.divider()
+    alert_watch()
+
+page.run()
