@@ -3,6 +3,7 @@
 Run with:  uv run python -m pytest -v tests/test_dashboard.py
 """
 
+import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,3 +60,23 @@ def test_old_values_do_not_count_as_current(session):
     session.commit()
     assert latest_value(session, "S1", NOW, live=False) is None
     assert latest_value(session, "S1", NOW, live=True) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "page"),
+    [
+        ("/work-orders", ("views/repairs.py", {})),
+        ("/assets/AHU-02/work-orders", ("views/repairs.py", {"place": "AHU-02"})),
+        ("/alerts/1/context", ("views/alerts.py", {"alert": "1"})),
+        ("/rooms/B2-202", ("views/room.py", {"room": "B2-202"})),
+        ("/documents/FRA admin.pdf", None),
+    ],
+)
+def test_sources_open_pages_for_people_not_raw_data(path, page):
+    assert ui.source_page(path) == page
+
+
+def test_every_source_a_tool_can_give_has_a_page_or_a_pdf():
+    code = (ROOT / "src" / "twin_tools.py").read_text(encoding="utf-8")
+    paths = set(re.findall(r'"(/(?:compliance|alerts|work-orders|assets|quality|twin/rooms))"\)', code))
+    assert len(paths) == 6 and all(ui.source_page(p) for p in paths)

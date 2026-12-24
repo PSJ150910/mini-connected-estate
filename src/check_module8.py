@@ -67,7 +67,7 @@ def main(api, engine):
     at = "2026-03-18T11:00:00+00:00"
 
     print("1. Does every page open?")
-    for name in ["estate", "building", "room", "alerts", "quality", "compliance", "handover"]:
+    for name in ["estate", "building", "room", "repairs", "alerts", "quality", "compliance", "handover"]:
         page = open_page(name)
         problems = [e.value for e in page.exception]
         check(name, not problems and page.title, problems[:1] or "")

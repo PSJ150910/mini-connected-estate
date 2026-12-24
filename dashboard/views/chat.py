@@ -41,8 +41,13 @@ def show_sources(message):
         return
     with st.expander(f"📎 Where this comes from ({len(message['sources'])})", expanded=len(message["sources"]) <= 4):
         for s in message["sources"]:
-            url = document_url(s["path"]).replace(" ", "%20") if s["path"] else None
-            st.markdown(f"- [{s['label']}]({url})" if url else f"- {s['label']}")
+            page = ui.source_page(s["path"])
+            if page:
+                st.page_link(page[0], label=s["label"], icon="📊", query_params=page[1])
+            elif (s["path"] or "").startswith("/documents/"):
+                st.markdown(f"📄 [{s['label']}]({document_url(s['path']).replace(' ', '%20')})")
+            else:
+                st.markdown(s["label"])
 
 
 def answer(question):

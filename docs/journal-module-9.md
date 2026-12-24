@@ -4,7 +4,7 @@
 
 **Date:** 23 Dec 2026
 **Goal:** ask questions about the campus in plain English, and get true answers that show where they come from.
-**Result:** a new dashboard page, *Ask the building*. A free AI model runs on my own laptop and answers from our own data. In its exam it got **8 of 8 core questions** and **9 of 9 trick questions** right (the plan asks for 7 of 8). 24 new unit tests (86 in total) pass.
+**Result:** a new dashboard page, *Ask the building*. A free AI model runs on my own laptop and answers from our own data. In its exam it got **8 of 8 core questions** and **9 of 9 trick questions** right (the plan asks for 7 of 8). 30 new unit tests (92 in total) pass.
 
 ![Ask the building](../reports/ask_the_building.png)
 
@@ -116,12 +116,14 @@ Two honest notes. The exam was also used to find and fix mistakes, so new questi
 | "How many boilers do we have?" got "I don't know" | The model asked for the type "BLR boiler", and our tool only knew "BLR" | The model is now told the exact allowed words, and small slips are repaired. If nothing fits, it gets the list and tries again |
 | "The tool is not working properly" | The API had not been restarted, so it did not know the new address, and our code read that as "nothing found" | An unknown address now says clearly: restart the API |
 | The PDF search missed the solar panel document, and mixed up two air handling units | The PDFs use their own names, such as "AHU Science Block" | We add our official name to each document before indexing. Module 2 pays off again |
+| Clicking a source showed raw data full of brackets | The links went to the API. It answers in JSON, a format for programs, not for people | Each source now opens a dashboard page or the PDF. Repairs got its own page, with the same layout as Compliance: totals, what needs action, full list |
+| Asked about its own links, the bot talked about "administrative rights" | Nobody had told it what this chat is, so it guessed | Its instructions now describe the chat and its links |
 | "The valve IS stuck open" | The model turned a suspicion into a fact | A new instruction: a cause is a suspicion, say "probably" |
 
 ### 7. New files
 
 - `src/twin_tools.py`: the 8 tools. `src/ask.py`: the agent loop and the honesty check. `src/doc_search.py`: search in the PDFs. `src/mcp_server.py`: the MCP plug
-- `dashboard/views/chat.py`: the chat page
+- `dashboard/views/chat.py`: the chat page. `dashboard/views/repairs.py`: all repair jobs
 - `src/check_module9.py`, `tests/test_ask.py`
 - New API address in `src/api.py`: `/work-orders`
 

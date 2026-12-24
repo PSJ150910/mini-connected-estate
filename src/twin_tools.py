@@ -308,7 +308,7 @@ def room_conditions(room: str | None = None, at: str | None = None) -> dict:
         result["room"] = lines[0]
     else:
         result |= {"hottest": lines[0], "coldest": lines[-1], "all_rooms_hottest_first": lines}
-    return result | {"sources": [source(f"BMS room sensors, {when}", "/twin/rooms")]}
+    return result | {"sources": [source(f"BMS room sensors, {when}", f"/rooms/{wanted}" if wanted else "/twin/rooms")]}
 
 
 def explain_alert(name: str) -> dict:

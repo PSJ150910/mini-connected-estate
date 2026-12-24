@@ -21,6 +21,7 @@ page = st.navigation(
         st.Page("views/chat.py", title="Ask the building", icon="💬"),
         st.Page("views/building.py", title="Building", icon="🏢"),
         st.Page("views/room.py", title="Room", icon="🚪"),
+        st.Page("views/repairs.py", title="Repairs", icon="🔧"),
         st.Page("views/alerts.py", title="Alerts", icon="🚨"),
         st.Page("views/quality.py", title="Data quality", icon="✅"),
         st.Page("views/compliance.py", title="Compliance", icon="📜"),

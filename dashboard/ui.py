@@ -4,6 +4,7 @@ Colour rule: a colour always MEANS something (a comfort band or a status), and t
 always a word or a number next to it, so colour-blind people can read the page too.
 """
 
+import re
 from datetime import UTC, datetime
 
 import pandas as pd
@@ -190,6 +191,31 @@ def show_documents(documents):
     for doc in documents:
         name = doc.get("id") or doc["file"]
         st.markdown(f"📄 [{name}]({document_url('/documents/' + name).replace(' ', '%20')})")
+
+
+# ---------------------------------------------------------------
+# SOURCES: an API address (data for programs) -> the dashboard page that shows it to people
+# ---------------------------------------------------------------
+SOURCE_PAGES = [
+    (r"/compliance", "compliance", None),
+    (r"/alerts", "alerts", None),
+    (r"/alerts/(\d+)/context", "alerts", "alert"),
+    (r"/work-orders", "repairs", None),
+    (r"/(?:assets|rooms)/([^/]+)/work-orders", "repairs", "place"),
+    (r"/rooms/([^/]+)", "room", "room"),
+    (r"/twin/rooms", "estate", None),
+    (r"/assets", "building", None),
+    (r"/quality", "quality", None),
+]
+
+
+def source_page(path):
+    """'/assets/AHU-02/work-orders' -> ('views/repairs.py', {'place': 'AHU-02'}). None if no page shows it."""
+    for pattern, page, parameter in SOURCE_PAGES:
+        match = re.fullmatch(pattern, path or "")
+        if match:
+            return f"views/{page}.py", {parameter: match[1]} if parameter else {}
+    return None
 
 
 # ---------------------------------------------------------------
