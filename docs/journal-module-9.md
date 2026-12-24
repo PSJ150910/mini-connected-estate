@@ -2,7 +2,7 @@
 
 ## Module 9: Ask the building (AI-ready data)
 
-**Date:** 23 Dec 2026
+**Date:** 23 and 24 Dec 2026
 **Goal:** ask questions about the campus in plain English, and get true answers that show where they come from.
 **Result:** a new dashboard page, *Ask the building*. A free AI model runs on my own laptop and answers from our own data. In its exam it got **8 of 8 core questions** and **9 of 9 trick questions** right (the plan asks for 7 of 8). 30 new unit tests (92 in total) pass.
 
@@ -77,23 +77,72 @@ It can still make mistakes. The checks cover IDs and dates, not every word. For 
 ```
 sudo apt install -y zstd curl
 curl -fsSL https://ollama.com/install.sh | sh
+```
+The second line downloads about 1.8 GB. If it stops with an error, see "The Ollama download broke off" below.
+
+Start the AI and leave that window open. It looks stuck, but it is waiting for work:
+```
+ollama serve
+```
+If it says `address already in use`, it is already running, which is fine. In a second Ubuntu window, download the two models (about 4 GB):
+```
 ollama pull qwen3.5:4b
 ollama pull nomic-embed-text
+ollama list
 ```
+`ollama list` must show both names. If a download stops, run the same line again and it continues.
 
-**Round 2: ask.** Two windows, as in Module 8 (stop them first with Ctrl+C if they are still running, because the API has a new address):
+**Round 2: open everything and ask.** These are also the steps for **opening the project again another day**. To open an Ubuntu window: Windows Start button, type `Ubuntu`, press Enter. You need three, and all three stay open:
+
+Window 1, the AI:
 ```
-uv run python -m uvicorn api:app --app-dir src        # window 1
-uv run streamlit run dashboard/app.py                 # window 2
+ollama serve
 ```
-Open http://localhost:8501, choose **Ask the building**, and click an example. Open one of the sources and check that it says the same.
+Window 2, the data (API):
+```
+cd ~/projects/mini-connected-estate
+uv run python -m uvicorn api:app --app-dir src
+```
+Window 3, the dashboard:
+```
+cd ~/projects/mini-connected-estate
+uv run streamlit run dashboard/app.py
+```
+Open http://localhost:8501, choose **Ask the building**, and click **When was AHU-02 last serviced?** The answer is 14 August 2026. Click a source under the answer: it opens the page or PDF the facts came from.
+
+The first answer takes a minute or two, because the model has to load into the graphics card (45 seconds in our check). It stays ready for 30 minutes after the last question.
+
+**To close everything:** press Ctrl+C in each window.
 
 **Round 3: try to trick it.** Ask *"When was AHU-99 last serviced?"* It must say that it was not found.
 
-**Round 4: the exam.**
+**Round 4: the exam.** With window 1 open:
 ```
 uv run python src/check_module9.py
 ```
+
+**If something goes wrong on the laptop** (all of these happened to me, except the last):
+
+*Ubuntu says "Sorry, try again" for the password.* It wants the Ubuntu password, not the Windows one. To set a new one, paste this in **PowerShell** (`saija` is my Ubuntu user name). Nothing shows while you type the password:
+```
+$env:WSL_UTF8=1; $u = (wsl -l -q | Where-Object { $_.Trim() -and $_ -notlike 'docker*' } | Select-Object -First 1).Trim(); "Found: $u"; wsl -d $u -u root passwd saija
+```
+
+*The Ollama download broke off.* The installer can't continue a broken download. This can, and it tries again by itself until the file is complete:
+```
+cd ~
+until [ "$(stat -c %s ollama.tar.zst 2>/dev/null)" = "1756992961" ]; do
+  curl -L --http1.1 -C - -o ollama.tar.zst https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst
+  sleep 3
+done; echo DOWNLOAD FINISHED
+sudo rm -rf /usr/local/lib/ollama
+sudo tar --zstd -xf ~/ollama.tar.zst -C /usr/local
+```
+Afterwards, `rm ~/ollama.tar.zst` frees the 1.8 GB.
+
+*The chat keeps on loading.* Usually the model is still loading, so wait 2 minutes. Then check in a new window: `ollama ps` shows if the model is loaded and if it says `100% GPU`.
+
+*"The API is not answering" or "Ollama is not running".* One of the windows was closed. The page shows the command to start it again.
 
 ### 5. How to check it works
 
@@ -105,7 +154,7 @@ uv run python src/check_module9.py
 | An asset that does not exist gets an honest "not found" | Yes (AHU-99, and a swimming pool) |
 | (extra) Trick questions: messy names, missing facts, off-topic, "close this alert", a follow-up question | 9 of 9 |
 
-Two honest notes. The exam was also used to find and fix mistakes, so new questions may score lower: add your own to `exam()` in the file. And it ran on a computer without a graphics card, where one answer took 20 to 120 seconds. A graphics card should be much faster.
+Two honest notes. The exam was also used to find and fix mistakes, so new questions may score lower: add your own to `exam()` in the file. And it ran on a computer without a graphics card, where one answer took 20 to 120 seconds. On my laptop the model runs fully on the graphics card, at about 57 word-pieces per second.
 
 `tests/test_ask.py` has 24 small tests for the rules in section 3. They use a fake AI, so they run in 2 seconds.
 
