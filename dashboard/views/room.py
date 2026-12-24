@@ -6,6 +6,9 @@ import ui
 from api_client import get, get_now
 
 names = {r["id"]: r["name"] for r in get("/rooms")}
+wanted = st.query_params.pop("room", None)  # a link from the chat says which room to show
+if wanted in names:
+    st.session_state["room_choice"] = wanted
 st.session_state.setdefault("room_choice", "B2-202")
 st.session_state["room_choice"] = st.session_state["room_choice"]  # keep the choice when we change page
 room_id = st.selectbox("Room", list(names), format_func=lambda r: f"{r}  {names[r]}", key="room_choice")

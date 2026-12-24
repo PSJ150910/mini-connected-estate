@@ -7,8 +7,11 @@ import streamlit as st
 import ui
 from api_client import close_alert, get_now
 
+if "alert" in st.query_params:  # a link from the chat says which alert to explain
+    st.session_state["open_alert"] = int(st.query_params.pop("alert"))
+
 st.title("Alerts")
-st.caption("This list asks the API again every 3 seconds. A new alert appears at the top by itself.")
+st.caption("Newest first. A new alert appears at the top by itself. Click Why? to see its cause.")
 
 
 @st.dialog("Close this alert")
@@ -55,7 +58,11 @@ def feed():
     if not alerts:
         st.success("No open alerts.")
         return
+    for column, (level, icon) in zip(st.columns(3), ui.SEVERITY_ICON.items(), strict=True):
+        column.metric(f"{icon} {level.capitalize()}", sum(x["severity"] == level for x in alerts), border=True)
     left, right = st.columns([5, 5])
+    left.subheader("What needs action")
+    right.subheader("Why it happened")
     open_id = st.session_state.get("open_alert", alerts[0]["id"])
     with left:
         for alert in alerts:
