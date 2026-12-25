@@ -6,6 +6,7 @@ a tool is caught too. 8 core questions (at least 7 must be right, with a source)
 Needs Ollama running. It works on a THROWAWAY COPY of data/twin.db and starts its own API.
 Run with:  uv run python src/check_module9.py          (all questions)
            uv run python src/check_module9.py 4 9      (only questions 4 and 9)
+           uv run python src/check_module9.py quick    (the quick answers of Module 10: no AI, no Ollama needed)
 """
 
 import os
@@ -31,7 +32,12 @@ os.environ["DATABASE_URL"], os.environ["API_URL"] = f"sqlite:///{TMP / 'twin.db'
 
 import httpx
 
+import quick_answers
 from ask import MODEL, ask
+
+QUICK = "quick" in sys.argv
+if QUICK:
+    MODEL, ask = "the quick answers, without AI", quick_answers.answer
 
 MOMENT = datetime(2026, 3, 18, 11, 0, tzinfo=UTC)
 NO = (
@@ -109,7 +115,7 @@ def main(chosen):
     with sqlite3.connect(TMP / "twin.db") as db:
         questions = exam(db)
     right = {}
-    print(f"The exam for {MODEL}. The first question is slow, because the model has to load.\n")
+    print(f"The exam for {MODEL}.{'' if QUICK else ' The first question is slow, because the model has to load.'}\n")
     for number, (question, must, must_not, source) in enumerate(questions, start=1):
         if chosen and number not in chosen:
             continue
@@ -124,7 +130,7 @@ def main(chosen):
         answer = ask(question, history, at=MOMENT)
         wrong = mark(answer, must, must_not, source)
         right[number] = not wrong
-        print(f"[{'FAIL' if wrong else 'PASS'}] {number}. {question}  ({time.time() - started:.0f} s)")
+        print(f"[{'FAIL' if wrong else 'PASS'}] {number}. {question}  ({time.time() - started:.1f} s)")
         print("       " + answer["answer"].replace("\n", "\n       "))
         print(f"       tools: {', '.join(s['tool'] + str(s['arguments']) for s in answer['steps']) or 'none'}")
         for w in wrong:
@@ -154,7 +160,7 @@ if __name__ == "__main__":
                 break
             except httpx.TransportError:
                 time.sleep(0.5)
-        passed = main({int(a) for a in sys.argv[1:]})
+        passed = main({int(a) for a in sys.argv[1:] if a.isdigit()})
     except ConnectionError:
         sys.exit("Ollama is not running. Start it with:  ollama serve")
     finally:

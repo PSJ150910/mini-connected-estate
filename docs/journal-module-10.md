@@ -54,7 +54,7 @@ Until now the project was like a home-cooked meal: wonderful, but only in my kit
 ### 3. What is different on the public website
 
 1. **Visitors can look, but not change anything.** The API refuses to close alerts, and uploads are limited to 5 MB. Render switches this on with `PUBLIC_DEMO=1`.
-2. **The chat borrows an AI model.** My own model needs a graphics card, and free hosting has none. So the website sends the question to a free service that runs open AI models: [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai). Neither needs a bank card. When the free limit is used up, the page shows six saved answers of my own model instead. See section 9.
+2. **The chat answers without AI first, and can borrow an AI model.** Normal code answers most questions at once, see section 10. A button asks an AI model. My own model needs a graphics card, and free hosting has none. So the website sends the question to a free service that runs open AI models: [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai). Neither needs a bank card. When the free limit is used up, the page shows six saved answers of my own model instead. See section 9.
 3. **"Live" is a simulation.** Our school is not real, so it has no real sensors. On the laptop a program sends old readings over MQTT. The free server is too small for that, so it plays one recorded school week (1 to 5 June 2026) with a clock: 1 second is 3 minutes, and nights are skipped (`src/demo_clock.py`). The page says that it is a simulation. New alerts are not raised there.
    In a real building only this part changes: real sensors would send to the MQTT broker from Module 5.
 4. **It waits for a sleeping API.** The first visitor sees "Waking up the free server" and not an error.
@@ -136,6 +136,8 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 
 Added later for live answers: `src/cloud_model.py` (talks to Groq or OpenRouter), `src/doc_words.py` and `data/doc_pages.json` (word search in the PDFs), `dashboard/fair_use.py` (limits for visitors), `tests/test_cloud_model.py`.
 
+Added for the quick answers: `src/quick_answers.py`, `src/same_meaning.py` (the word list), `tests/test_quick_answers.py`.
+
 ### 9. Live AI answers on the public website
 
 **The idea.** On my laptop the model runs on my own graphics card. The website has none, so it asks a model on somebody else's computer, over the internet. This is called an *API for AI models*, and most companies use AI this way. Everything else is the same: the same 8 read-only tools, the same rules, the same sources and the same honesty check.
@@ -175,3 +177,34 @@ For OpenRouter the name is `OPENROUTER_API_KEY`.
 3. Click **Save**, wait a minute, open **Ask the building** and type a question.
 
 To switch it off, delete that line. If a free model is retired, `CLOUD_MODELS` in the same box gives the website other model names, without new code.
+
+### 10. Quick answers without AI
+
+**Why.** The free AI models needed between 90 seconds and several minutes for one answer, and they have a daily limit. But most questions about a building are simple: "how warm is the library", "when was the lift serviced". Normal code can answer those at once.
+
+**The idea.** Think of a shopkeeper who does not speak your language well, but knows every product. He listens for the words he knows, and points at the right shelf. This is called a *rule-based chatbot*. Many companies use one first, and an AI or a person only for the difficult questions.
+
+| Step | Example |
+|---|---|
+| 0. Say it in our own words | "cafeteria" becomes "canteen", "libary" becomes "library" |
+| 1. Which things are named? | "boiler 2" is BLR-02 |
+| 2. Which topic is it? | "hottest" is about rooms, "serviced" is about repairs |
+| 3. Get the facts and fill in a sentence or a table | The same 8 read-only tools as the AI |
+
+**Different words, same meaning.** People do not use our words. The list is in `src/same_meaning.py`: left our word, right the other ways to say it. To teach it a new word, add it on the right side. A test checks that every word in the list leads to something that the program knows.
+
+**It never guesses.** When it meets a word that it does not know, it says which one, and gives no answer. "How long is the warranty on AHU-01?" gets "I don't know what this means here: long, warranty". A wrong answer would be worse than no answer.
+
+**Rules or AI?**
+
+| | Quick answers | AI model |
+|---|---|---|
+| Speed | About a second | Seconds on my laptop, up to minutes on the free website |
+| Limit | None | 20 to 80 answers a day |
+| Invents facts? | No, it only copies them | It can, so we check it |
+| Understands new ways to ask | Only words in the list | Much better |
+| Privacy | No AI company sees the question | The question goes to an outside company |
+
+So the page does both: the quick answer comes first, and the button **Ask the AI** is there for the rest.
+
+**Check it:** `uv run python src/check_module9.py quick` gives the same exam of 17 questions as for the AI in Module 9. GitHub runs it on every push. All 17 are right, but I knew the questions when the rules were made, so real visitors will find gaps. The fix is usually one more word in the list.
