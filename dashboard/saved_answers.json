@@ -4,7 +4,7 @@
   "answers": [
     {
       "question": "Which assets need attention?",
-      "content": "There are three serious alerts, thirteen overdue or missing safety checks, and seventeen urgent unfinished jobs. The most critical items include missing emergency lighting tests in all blocks, overdue gas and fire alarm checks, and several open repair jobs like a boiler with a pilot light out and false alarms on the fire system.",
+      "content": "There are 3 serious alerts, 13 overdue or missing safety checks, and 17 urgent unfinished jobs.\n\n**Overdue or missing safety checks:**\n- B1: Emergency lighting annual test is missing\n- B2: Emergency lighting annual test is missing\n- B3: Emergency lighting annual test is missing\n- B3: Fire risk assessment is overdue since 10 October 2025\n- CAL-01: Legionella risk assessment is overdue since 9 May 2026\n- FAP-02: Fire alarm service is overdue since 14 July 2026\n- BLR-03: Gas safety check is overdue since 22 July 2026\n- DB-02: Fixed wiring test (EICR) is overdue since 3 August 2026\n- B2: Asbestos management survey review is overdue since 27 September 2026\n- BLR-01: Gas safety check is overdue since 1 October 2026\n- LIFT-01: Lift thorough examination is overdue since 15 October 2026\n- B1: Fire risk assessment is overdue since 1 November 2026\n- FAP-01: Fire alarm service is overdue since 2 December 2026\n\n**Serious alerts:**\n- B2: No data for 48.2 hours (network or BMS outage)\n- B2-201: CO2 sensor probably frozen\n- B2-202: Room was on average 4.9 C warmer than usual for 504 hours\n\n**Urgent unfinished jobs:**\n- MTR-02: Meter display blank (On Hold, raised 23 March 2026)\n- FAP-01: Zone 3 false alarm (Open, raised 8 May 2026)\n- BLR-03: Pilot light out (Open, raised 31 May 2026)\n- MTR-01: Meter display blank (Open, raised 11 June 2026)\n- DB-02: Labelling missing (Open, raised 19 July 2026)\n- FAP-01: Weekly fire alarm test (Open, raised 20 July 2026)\n- MTR-02: Meter display blank (On Hold, raised 10 August 2026)\n- B1-107: Too hot (Open, raised 16 August 2026)",
       "steps": [
         "what_needs_attention"
       ],
@@ -42,7 +42,7 @@
     },
     {
       "question": "Why is the Library too hot?",
-      "content": "The Library (B2-202) is probably too hot because a radiator valve or radiator is stuck open. This has been causing the room to be about 5°C warmer than usual for over 500 hours, including at night when heating should be off. The gas boiler is likely working correctly since it heats the whole building.",
+      "content": "The Library (B2-202) is probably too hot because a radiator valve or radiator is stuck open. This has caused the room to be about 5°C warmer than usual for over 500 hours, including at night when heating should be off. The gas boiler and other systems are likely working correctly since only this room is affected.",
       "steps": [
         "explain_alert"
       ],
@@ -58,19 +58,51 @@
       ]
     },
     {
-      "question": "Which gas safety checks are overdue?",
-      "content": "Two gas safety checks are overdue: BLR-03 and BLR-01. Both were issued in 2025 and are now past their due dates.",
+      "question": "Which safety certificates are overdue?",
+      "content": "There are 10 overdue safety certificates on campus.\n\n- B3 Fire risk assessment: OVERDUE, was due 10 October 2025, 441 days ago, last certificate 10 October 2024 by Price, Tucker and Higgins\n- CAL-01 Legionella risk assessment: OVERDUE, was due 9 May 2026, 230 days ago, last certificate 9 May 2024 by Mills, Doyle and Ford\n- FAP-02 Fire alarm service: OVERDUE, was due 14 July 2026, 164 days ago, last certificate 14 January 2026 by Green LLC\n- BLR-03 Gas safety check: OVERDUE, was due 22 July 2026, 156 days ago, last certificate 22 July 2025 by Rogers, Young and Kelly\n- DB-02 Fixed wiring test (EICR): OVERDUE, was due 3 August 2026, 144 days ago, last certificate 3 August 2021 by Moore Inc\n- B2 Asbestos management survey review: OVERDUE, was due 27 September 2026, 89 days ago, last certificate 27 September 2025 by Flynn, White and Bell\n- BLR-01 Gas safety check: OVERDUE, was due 1 October 2026, 85 days ago, last certificate 1 October 2025 by Reed-Hardy\n- LIFT-01 Lift thorough examination: OVERDUE, was due 15 October 2026, 71 days ago, last certificate 15 April 2026 by Chapman, Giles and Young\n- B1 Fire risk assessment: OVERDUE, was due 1 November 2026, 54 days ago, last certificate 1 November 2025 by Smith, Thomson and Roberts\n- FAP-01 Fire alarm service: OVERDUE, was due 2 December 2026, 23 days ago, last certificate 2 June 2026 by Taylor-Baxter",
       "steps": [
         "safety_certificates"
       ],
       "sources": [
         {
+          "label": "B3 certificate: FRA admin.pdf",
+          "path": "/documents/FRA admin.pdf"
+        },
+        {
+          "label": "CAL-01 certificate: Legionella_RA_BlockA.pdf",
+          "path": "/documents/Legionella_RA_BlockA.pdf"
+        },
+        {
+          "label": "FAP-02 certificate: FA cert Science Block Jan.pdf",
+          "path": "/documents/FA cert Science Block Jan.pdf"
+        },
+        {
           "label": "BLR-03 certificate: gas cert admin 2025.pdf",
           "path": "/documents/gas cert admin 2025.pdf"
         },
         {
+          "label": "DB-02 certificate: EICR DB2 final v2.pdf",
+          "path": "/documents/EICR DB2 final v2.pdf"
+        },
+        {
+          "label": "B2 certificate: Asbestos survey Sci+Lib.pdf",
+          "path": "/documents/Asbestos survey Sci+Lib.pdf"
+        },
+        {
           "label": "BLR-01 certificate: Gas Safe - Boiler 1.pdf",
           "path": "/documents/Gas Safe - Boiler 1.pdf"
+        },
+        {
+          "label": "LIFT-01 certificate: LOLER_Lift_Report.pdf",
+          "path": "/documents/LOLER_Lift_Report.pdf"
+        },
+        {
+          "label": "B1 certificate: FRA_Teaching_Block.pdf",
+          "path": "/documents/FRA_Teaching_Block.pdf"
+        },
+        {
+          "label": "FAP-01 certificate: FireAlarm_Cert_TeachingBlock.pdf",
+          "path": "/documents/FireAlarm_Cert_TeachingBlock.pdf"
         },
         {
           "label": "Compliance register (Module 6)",
@@ -101,7 +133,7 @@
     },
     {
       "question": "When was AHU-99 last serviced?",
-      "content": "AHU-99 was not found. The available air handling units are AHU-01, AHU-02, AHU-03, and AHU-04. Which one would you like to know about?",
+      "content": "AHU-99 was not found. The available air handling units are: AHU-01 (ground floor), AHU-02 (first floor), AHU-03 (Block B), and AHU-04 (Block C). Which one would you like to know about?",
       "steps": [
         "repair_history"
       ],

@@ -60,6 +60,7 @@ Rules:
 - If the question is not about this campus, say you can only answer questions about the campus.
 - If the user asks about you, this chat or its links, no tool is needed. Explain: you are a small AI model on this computer that looks facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
 - Copy IDs, dates and numbers exactly as the tool gives them.
+- If you list items, list all of them, in the order of the tool. Do not say which one is the most urgent unless the tool says so.
 - Answer first, in simple English, in one to four short sentences. Use a short list only for several items. No tables.
 """
 
@@ -85,6 +86,55 @@ FACT = re.compile(
 def unproven(answer, evidence):
     """IDs and dates that the model wrote but that are in none of the facts it was given."""
     return sorted(set(FACT.findall(answer)) - set(FACT.findall(evidence)))
+
+
+# An ID (an asset, a job, a room, or a building such as B3) or a date, in the order they are written
+ID_OR_DATE = re.compile(rf"{FACT.pattern}|\bB[1-3]\b(?!-)")
+
+
+def is_date(fact):
+    return fact[0].isdigit()
+
+
+def fact_groups(node, around=frozenset()):
+    """Which IDs and dates belong together in a tool result? One set for each line or record.
+    A list item also belongs to the thing that the list is about, but not to its neighbours in the list."""
+    if isinstance(node, dict):
+        own = around.union(*(ID_OR_DATE.findall(str(v)) for v in node.values() if not isinstance(v, (dict, list))))
+        return [own] + [g for v in node.values() if isinstance(v, (dict, list)) for g in fact_groups(v, own)]
+    if isinstance(node, list):
+        return [g for item in node for g in fact_groups(item, around)]
+    return [around.union(ID_OR_DATE.findall(str(node)))]
+
+
+def mixed_up(answer, groups, always_fine=()):
+    """[(ID, date)] that the answer puts together, but that no single fact puts together.
+
+    "B3 was due 1 November 2026" is wrong when that is the date of B1, although both are in the data."""
+    wrong = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", answer):
+        ids, date_seen = [], False  # a date belongs to the IDs written before it
+        for fact in ID_OR_DATE.findall(sentence):
+            if not is_date(fact):
+                ids, date_seen = ([] if date_seen else ids) + [fact], False
+                continue
+            date_seen = True
+            if ids and fact not in always_fine and not any(fact in g and i in g for g in groups for i in ids):
+                wrong.append((ids[-1], fact))
+    return wrong
+
+
+def correction(wrong, steps):
+    """Tell the model which dates it mixed up, and show it only the facts about those IDs."""
+    ids = {i for i, _ in wrong}
+    lines = {json.dumps(item, ensure_ascii=False) for step in steps for key, value in step["result"].items()
+             if key != "sources" and isinstance(value, list) for item in value if ids & set(ID_OR_DATE.findall(str(item)))}  # fmt: skip
+    return (
+        "Your answer has mistakes. These do not belong together: "
+        + "; ".join(f"{i} and {d}" for i, d in wrong)
+        + ". The facts about them are:\n" + "\n".join(sorted(lines))
+        + "\nWrite the complete answer again with the right dates. Do not mention this correction."
+    )  # fmt: skip
 
 
 def choose_sources(steps, answer):
@@ -135,15 +185,19 @@ def ask(question, history=(), at=None, model=MODEL, on_step=None):
     """
     talk = [{"role": "system", "content": system_prompt(at)}, *history, {"role": "user", "content": question}]
     steps = []
-    for round_number in range(MAX_ROUNDS + 1):
-        reply = ollama.chat(
+
+    def ask_model(tools):
+        return ollama.chat(
             model=model,
             messages=talk,
-            tools=MENU if round_number < MAX_ROUNDS else None,  # last round: answer with what you have
+            tools=tools,
             think=False,
             options={"temperature": 0, "num_ctx": 16384},
             keep_alive="30m",
         ).message
+
+    for round_number in range(MAX_ROUNDS + 1):
+        reply = ask_model(MENU if round_number < MAX_ROUNDS else None)  # last round: answer with what you have
         if not reply.tool_calls:
             break
         talk.append(reply)
@@ -158,12 +212,23 @@ def ask(question, history=(), at=None, model=MODEL, on_step=None):
             talk.append({"role": "tool", "tool_name": name, "content": json.dumps(facts, ensure_ascii=False)})
 
     answer = (reply.content or "").strip() or "I could not find an answer. Please ask in another way."
+    # Did it give one asset the date of another? Then it gets one chance to correct itself (Module 10)
+    groups = [g for step in steps for g in fact_groups({k: v for k, v in step["result"].items() if k != "sources"})]
+    said_before = [question, *(m["content"] for m in history)]
+    groups += [set(ID_OR_DATE.findall(line)) for text in said_before for line in text.splitlines()]
+    always_fine = {f"{d.day} {d:%B %Y}" for d in (date.today(), at) if d}
+    mixed = mixed_up(answer, groups, always_fine)
+    if mixed:
+        talk += [reply, {"role": "user", "content": correction(mixed, steps)}]
+        answer = (ask_model(None).content or "").strip() or answer
+        mixed = mixed_up(answer, groups, always_fine)
     evidence = " ".join(str(m["content"]) for m in talk if isinstance(m, dict))
     return {
         "answer": answer,
         "steps": steps,
         "sources": choose_sources(steps, answer),
         "unproven": unproven(answer, evidence),
+        "mixed": [f"{i} with {d}" for i, d in mixed],
     }
 
 
@@ -180,3 +245,5 @@ if __name__ == "__main__":
         print(f"  Source: {s['label']}")
     if result["unproven"]:
         print(f"  WARNING, not in the data: {', '.join(result['unproven'])}")
+    if result["mixed"]:
+        print(f"  WARNING, these do not belong together: {', '.join(result['mixed'])}")

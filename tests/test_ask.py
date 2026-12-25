@@ -75,6 +75,39 @@ def test_invented_ids_and_dates_are_noticed():
     assert ask.unproven("AHU-02, job WO-99999, 15 August 2026", facts) == ["15 August 2026", "WO-99999"]
 
 
+CHECKS = {
+    "found": True,
+    "checks": [
+        "B3 Fire risk assessment: OVERDUE, was due 10 October 2025",
+        "B1 Fire risk assessment: OVERDUE, was due 1 November 2026, last certificate 1 November 2025",
+        "BLR-01 Gas safety check: OVERDUE, was due 1 October 2026",
+        "BLR-03 Gas safety check: OVERDUE, was due 22 July 2026",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("answer", "wrong"),
+    [
+        ("- B3 Fire risk assessment (due 1 November 2026)", [("B3", "1 November 2026")]),  # the real mistake
+        ("- B3 Fire risk assessment (due 10 October 2025)", []),
+        ("BLR-03 was due 1 October 2026 and BLR-01 22 July 2026.",
+         [("BLR-03", "1 October 2026"), ("BLR-01", "22 July 2026")]),
+        ("BLR-03 and BLR-01 were due 22 July 2026 and 1 October 2026.", []),
+        ("B1 was due 1 November 2026, last checked on 1 November 2025.", []),
+        ("BLR-01 is overdue as of 25 December 2026.", []),  # today
+    ],
+)  # fmt: skip
+def test_a_date_of_another_asset_is_noticed(answer, wrong):
+    assert ask.mixed_up(answer, ask.fact_groups(CHECKS), {"25 December 2026"}) == wrong
+
+
+def test_a_job_does_not_get_the_date_of_another_job():
+    groups = ask.fact_groups(twin_tools.repair_history("AHU-02"))
+    assert ask.mixed_up("AHU-02 was last repaired on 14 August 2026 in job WO-1.", groups) == []
+    assert ask.mixed_up("WO-2 was done on 14 August 2026.", groups) == [("WO-2", "14 August 2026")]
+
+
 def fake_model(monkeypatch, *replies):
     """Replace the AI by a list of prepared replies."""
     waiting = list(replies)
@@ -95,6 +128,17 @@ def test_the_loop_runs_the_tool_and_adds_the_sources(monkeypatch):
     assert result["answer"] == "On 14 August 2026."
     assert any("WO-1" in s["label"] for s in result["sources"])
     assert result["unproven"] == []
+
+
+@pytest.mark.parametrize(
+    ("second_try", "warning"),
+    [("B3 was due 10 October 2025.", []), ("B3 was due 1 November 2026!", ["B3 with 1 November 2026"])],
+)
+def test_a_mixed_up_date_is_corrected_or_gets_a_warning(monkeypatch, second_try, warning):
+    monkeypatch.setitem(ask.BY_NAME, "data_quality", lambda: CHECKS | {"sources": []})
+    fake_model(monkeypatch, call("data_quality"), {"content": "B3 was due 1 November 2026."}, {"content": second_try})
+    result = ask.ask("Which are overdue?")
+    assert result["answer"] == second_try and result["mixed"] == warning
 
 
 def test_a_confused_model_gets_an_error_message_and_not_a_crash(monkeypatch):

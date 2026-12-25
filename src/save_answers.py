@@ -5,9 +5,8 @@ Run it again when the data or the model changes. Needs the API and Ollama runnin
 
     uv run python src/save_answers.py
 
-Then READ every answer and compare it with the dashboard before you publish. The program checks that each date
-is in our data, but not that it belongs to the right asset. (Asked for all 10 overdue certificates at once, the
-model gave Block C the date of Block A. That is why the question here is a smaller one.)
+Then READ every answer and compare it with the dashboard before you publish. The program checks the IDs and
+dates, but not every word.
 """
 
 import json
@@ -21,7 +20,7 @@ QUESTIONS = [
     "Which assets need attention?",
     "When was AHU-02 last serviced?",
     "Why is the Library too hot?",
-    "Which gas safety checks are overdue?",
+    "Which safety certificates are overdue?",
     "What make are the boilers?",
     "When was AHU-99 last serviced?",  # does not exist: shows that it does not invent an answer
 ]
@@ -33,8 +32,8 @@ if __name__ == "__main__":
     for question in QUESTIONS:
         result = ask(question, at=MOMENT)
         print(f"\n{question}\n  {result['answer']}")
-        if result["unproven"]:
-            sys.exit(f"Not saved: {result['unproven']} is not in our data. Run it again.")
+        if result["unproven"] or result["mixed"]:
+            sys.exit(f"Not saved, wrong facts: {result['unproven'] + result['mixed']}. Run it again.")
         answers.append(
             {
                 "question": question,
