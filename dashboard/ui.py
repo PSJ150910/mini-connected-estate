@@ -69,6 +69,11 @@ def refresh_every():
     return 3 if moment() is None else None
 
 
+def alerts_every():
+    """Look for new alerts every 3 seconds. The public demo gets no new ones, so once a minute is enough."""
+    return 60 if st.session_state.get("public_demo") else 3
+
+
 def rooms_now():
     """All rooms at the chosen moment. Returns (answer from the API, words saying which moment)."""
     answer = get_now("/twin/rooms", at=moment())

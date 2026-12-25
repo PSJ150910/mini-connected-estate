@@ -23,7 +23,7 @@ STEPS = [
 
 for step in STEPS:
     print(f"\n----- {step} -----")
-    result = subprocess.run([sys.executable, f"src/{step}"])
+    result = subprocess.run([sys.executable, f"src/{step}"], check=False)
     if result.returncode != 0:
         sys.exit(f"Stopped: {step} failed. Fix it and run again.")
 print("\nAll done: data/twin.db is rebuilt.")

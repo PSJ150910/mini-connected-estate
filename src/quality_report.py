@@ -11,7 +11,6 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pandas as pd
 from sqlmodel import create_engine
 
 from quality_checks import load_data, run_all_checks
@@ -70,8 +69,10 @@ if __name__ == "__main__":
     issues.to_csv("reports/quality_issues.csv", index=False)
     lines = [
         "# Data quality report: Greenfield Academy",
-        f"Checked on {checked_at:%d %b %Y %H:%M} UTC. {len(results):,} items, "
-        f"{len(issues)} problems.\n",
+        (
+            f"Checked on {checked_at:%d %b %Y %H:%M} UTC. {len(results):,} items, "
+            f"{len(issues)} problems.\n"
+        ),
         "## Score per building\n",
         "| Building | Score | Grade |",
         "|---|---|---|",

@@ -1,0 +1,49 @@
+# CI (continuous integration): GitHub runs this by itself on every push. Green tick = safe, red cross = broken.
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:   # adds a "Run workflow" button on GitHub
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Unit tests and data checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install the exact libraries from uv.lock
+        run: uv sync --locked
+      - name: Code style (Ruff)
+        run: uv run ruff check .
+      - name: Rebuild the database from the raw data
+        run: uv run python src/rebuild.py
+      - name: Unit tests
+        run: uv run python -m pytest -q
+      - name: Module 6 checks (compliance)
+        run: uv run python src/check_module6.py
+      - name: Module 7 checks (handover)
+        run: uv run python src/check_module7.py
+      - name: Module 8 checks (dashboard)
+        run: uv run python src/check_module8.py
+      # Module 5 is checked in the job below. Module 9's exam needs the AI model, so it stays on the laptop.
+
+  one-command:
+    name: The whole system starts with one command
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start everything
+        run: docker compose up --build --detach
+      - name: Is every part working?
+        run: docker compose exec -T api python src/check_module10.py
+      - name: Show the logs if something failed
+        if: failure()
+        run: docker compose logs --tail 80

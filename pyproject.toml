@@ -1,7 +1,7 @@
 [project]
 name = "mini-connected-estate"
 version = "0.1.0"
-description = "Add your description here"
+description = "A working digital twin of a small school campus, built with free tools"
 readme = "README.md"
 authors = [
     { name = "Sai", email = "saijaswanthcivil@gmail.com" }

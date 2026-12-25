@@ -179,6 +179,5 @@ def test_audit_log_records_who_and_blocks_deleting(tmp_path):
         log = conn.execute(text("SELECT changed_by, action FROM audit_log")).all()
     assert log == [("Tester", "INSERT"), ("Tester", "UPDATE")]
 
-    with pytest.raises(Exception, match="append-only"):  # this MUST fail
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM audit_log"))
+    with pytest.raises(Exception, match="append-only"), engine.begin() as conn:  # this MUST fail
+        conn.execute(text("DELETE FROM audit_log"))
