@@ -60,7 +60,7 @@ def test_another_key_switches_to_another_service(service, monkeypatch):
     cloud_model.chat([{"role": "user", "content": "hello"}])
     asked = service.asked[0]
     assert asked["url"].startswith("https://openrouter.ai/") and asked["key"] == "Bearer other-key"
-    assert asked["model"].endswith(":free")  # a paid model must never be used
+    assert all(m.endswith((":free", "/free")) for m in cloud_model.models())  # never a paid model
 
 
 def test_a_whole_question_with_a_tool(service, monkeypatch):
@@ -90,6 +90,15 @@ def test_all_models_used_up(service):
     service.replies = [(429, None), (413, None), (503, None)]
     with pytest.raises(cloud_model.CloudBusy):
         cloud_model.chat([{"role": "user", "content": "hello"}])
+
+
+def test_a_refusal_is_not_called_busy(service, capsys):
+    """For example all models were retired: waiting does not help, and the log must say why."""
+    service.replies = [(404, None), (404, None), (400, None)]
+    with pytest.raises(cloud_model.CloudRefused):
+        cloud_model.chat([{"role": "user", "content": "hello"}])
+    log = capsys.readouterr().out
+    assert "404" in log and "test-key" not in log
 
 
 def test_a_wrong_key_is_not_called_busy(service):
