@@ -4,6 +4,8 @@
 
 A digital twin is a digital copy of a real building that stays connected to its data. This one covers a made-up school with 3 buildings. It joins four systems that normally never talk to each other, and answers questions such as *"Which room is too hot, why, and has anyone tried to fix it?"*
 
+**[Try it live](https://greenfield-academy-twin.streamlit.app)** · [API](https://mini-connected-estate-api.onrender.com/docs) (free hosting: the first visit can take a minute to wake up)
+
 ![Dashboard](reports/dashboard.png)
 
 ## What it does
