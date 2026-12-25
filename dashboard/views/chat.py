@@ -2,7 +2,7 @@
 
 The same page works in three ways (Module 10):
   - On your laptop: a local AI model answers.
-  - On the public website with a GROQ_API_KEY: a borrowed model answers, with fair-use limits for visitors.
+  - On the public website with an AI key in its secrets: a borrowed model answers, with fair-use limits for visitors.
   - On the public website without the key, or when the free limit is used up: answers that were saved earlier.
 """
 
@@ -22,7 +22,7 @@ import cloud_model
 from ask import MODEL, ask
 
 DEMO = st.session_state.get("public_demo", False)
-CLOUD = cloud_model.is_on()
+CLOUD = cloud_model.service()
 SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
 
 EXAMPLES = [
@@ -67,7 +67,7 @@ def show_sources(message):
 
 @st.cache_resource
 def fair_use():
-    return FairUse()  # one for the whole website, not one for each visitor
+    return FairUse(CLOUD["answers_a_day"])  # one for the whole website, not one for each visitor
 
 
 def answer(question):
@@ -159,7 +159,8 @@ if CLOUD:
         "AI can make mistakes, so check the source under the answer."
     )
     st.caption(
-        "🔒 Your question is sent to Groq, an outside AI service. Do not type personal information. "
+        f"🔒 Your question is sent to {CLOUD['name']}, an outside AI service, and may be used to improve AI "
+        "models. Do not type personal information. "
         + (f"Each visitor gets {VISITOR_LIMIT} new answers." if DEMO else "")
     )
 else:
