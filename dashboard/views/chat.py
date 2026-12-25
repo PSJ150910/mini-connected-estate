@@ -22,10 +22,12 @@ from fair_use import LONGEST_QUESTION, VISITOR_LIMIT, FairUse
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import cloud_model
 import quick_answers
+import twin_tools
 from ask import MODEL, ask
 
 DEMO = st.session_state.get("public_demo", False)
 CLOUD = cloud_model.service()
+twin_tools.nothing_changes = DEMO
 HAS_AI = bool(CLOUD) or not DEMO
 SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
 

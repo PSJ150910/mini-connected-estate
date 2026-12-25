@@ -9,8 +9,10 @@ Three rules keep the answers honest:
 Used by src/ask.py (the chat) and src/mcp_server.py (any other AI assistant).
 """
 
+import copy
 import os
 import re
+import time
 from datetime import datetime
 from typing import Literal
 
@@ -20,6 +22,10 @@ import cloud_model
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000")
 _client = None
+REMEMBER = 300  # seconds
+NAMES = ("/assets", "/rooms", "/buildings", "/resolve")  # these change only when the database is made again
+nothing_changes = False  # the public website sets this to True: its data never changes
+_memory = {}
 
 TYPE_NAMES = {
     "AHU": "air handling unit", "BLR": "gas boiler", "CAL": "hot water calorifier", "DB": "distribution board",
@@ -41,7 +47,21 @@ CHECK_CODES = Literal["GAS", "FRA", "EICR", "FIRE-ALARM", "LEGIONELLA", "LOLER",
 # SMALL HELPERS
 # ---------------------------------------------------------------
 def api(path, **params):
-    """Ask our API. A 404 comes back as None, which means 'we have nothing under that name'."""
+    """Ask our API, or our memory. A 404 comes back as None, which means 'we have nothing under that name'."""
+    # A room question without a moment means "now", and that is different every time
+    keep = path in NAMES or (nothing_changes and not (path == "/twin/rooms" and not params.get("at")))
+    key = (API_URL, path, str(sorted(params.items())))
+    if keep and key in _memory and time.monotonic() < _memory[key][0]:
+        return copy.deepcopy(_memory[key][1])  # a copy, so that nobody can change what we remember
+    answer = ask_api(path, **params)
+    if keep:
+        if len(_memory) > 500:  # do not fill the small memory of a free server
+            _memory.clear()
+        _memory[key] = (time.monotonic() + REMEMBER, copy.deepcopy(answer))
+    return answer
+
+
+def ask_api(path, **params):
     global _client
     if _client is None or str(_client.base_url).rstrip("/") != API_URL.rstrip("/"):
         _client = httpx.Client(base_url=API_URL, timeout=30)

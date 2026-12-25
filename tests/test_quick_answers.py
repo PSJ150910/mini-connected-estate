@@ -140,6 +140,24 @@ def test_a_follow_up_question_keeps_the_topic():
     assert "Canteen" in quick_answers.answer("and the canteen?", history, AT)["answer"]
 
 
+def test_the_public_website_asks_each_thing_once(monkeypatch):
+    calls = []
+    monkeypatch.undo()  # the real api(), with a pretend server behind it
+    monkeypatch.setattr(twin_tools, "ask_api", lambda path, **params: calls.append(path) or [path])
+    monkeypatch.setattr(twin_tools, "_memory", {})
+    monkeypatch.setattr(twin_tools, "nothing_changes", True)
+    for _ in range(2):
+        twin_tools.api("/assets").append("changed by accident")
+        twin_tools.api("/twin/rooms", at="2026-03-18T11:00")
+        twin_tools.api("/twin/rooms", at=None)  # "now" must always be asked again
+    assert calls == ["/assets", "/twin/rooms", "/twin/rooms", "/twin/rooms"]
+    assert twin_tools.api("/assets") == ["/assets"]
+    monkeypatch.setattr(twin_tools, "nothing_changes", False)
+    twin_tools.api("/alerts")
+    twin_tools.api("/alerts")
+    assert calls[-2:] == ["/alerts", "/alerts"]
+
+
 def test_every_word_in_the_list_is_understood():
     """A new line in same_meaning.py must lead to a word that the program knows."""
     for other, ours in same_meaning.WORDS.items():

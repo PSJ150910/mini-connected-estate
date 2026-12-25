@@ -11,7 +11,7 @@ from datetime import date, time
 
 import streamlit as st
 import ui
-from api_client import get_now, wait_for_api
+from api_client import get, get_now, wait_for_api
 
 st.set_page_config(page_title="Greenfield Academy twin", page_icon="🏫", layout="wide")
 
@@ -51,7 +51,7 @@ with st.sidebar:
         ],
     )
     if st.session_state["time_mode"] == "Recorded":
-        status = get_now("/twin/status")
+        status = (get if demo else get_now)("/twin/status")  # the days of the public demo never change
         st.date_input(
             "Day",
             key="replay_day",
@@ -65,7 +65,7 @@ with st.sidebar:
 @st.fragment(run_every=ui.alerts_every())
 def alert_watch():
     """Runs by itself every few seconds on every page: pops up a message when an alert arrives."""
-    alerts = get_now("/alerts", limit=200)
+    alerts = (get if demo else get_now)("/alerts", limit=200)  # nor do its alerts
     newest = max((a["id"] for a in alerts), default=0)
     seen = st.session_state.setdefault("newest_alert_seen", newest)
     for alert in alerts:
