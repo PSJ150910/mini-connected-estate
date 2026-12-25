@@ -18,7 +18,7 @@ A digital twin is a digital copy of a real building that stays connected to its 
 | **Safety certificates** | Reads the PDFs and shows what is overdue or missing |
 | **Handover check** | Tests a BIM model (IFC) against written requirements (IDS), pass or fail |
 | **3D dashboard** | Click a room to see its temperature, repairs and documents |
-| **Ask the building** | An AI model answers in plain English and shows its sources. It runs on your own computer, or on a free cloud service for the public website |
+| **Ask the building** | Ask in your own words, and get an answer in about a second, with its sources. Normal code answers, without AI. If you want, a button asks an AI model instead, on your own computer or on a free cloud service |
 
 ## Run it with one command
 
@@ -59,9 +59,9 @@ The dashboard never opens the database itself. It asks the API for everything, s
 
 ## What I checked
 
-- 129 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
+- 168 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
 - The name matching is marked against an answer key ([Module 2 journal](docs/journal-module-2.md)).
-- The AI chat passed an exam of 17 questions with known answers, trick questions included ([Module 9 journal](docs/journal-module-9.md)). That was the local model. The cloud models of the public website have not taken the exam. The exam was also used to fix mistakes, so new questions may score lower.
+- The AI chat passed an exam of 17 questions with known answers, trick questions included ([Module 9 journal](docs/journal-module-9.md)). That was the local model. The cloud models of the public website have not taken the exam. The exam was also used to fix mistakes, so new questions may score lower. The quick answers without AI pass the same 17 questions, on every push. They were built with these questions in view.
 
 All data is made up. The faults in it were planted on purpose, to see if the twin finds them.
 

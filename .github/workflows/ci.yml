@@ -32,7 +32,9 @@ jobs:
         run: uv run python src/check_module7.py
       - name: Module 8 checks (dashboard)
         run: uv run python src/check_module8.py
-      # Module 5 is checked in the job below. Module 9's exam needs the AI model, so it stays on the laptop.
+      - name: The chat exam for the quick answers (no AI)
+        run: uv run python src/check_module9.py quick
+      # Module 5 is checked in the job below. The exam for the AI model needs Ollama, so it stays on the laptop.
 
   one-command:
     name: The whole system starts with one command

@@ -1,13 +1,15 @@
 """Ask the building: questions in plain English, answered from our own data, with sources (Module 9).
 
-The same page works in three ways (Module 10):
-  - On your laptop: a local AI model answers.
-  - On the public website with an AI key in its secrets: a borrowed model answers, with fair-use limits for visitors.
-  - On the public website without the key, or when the free limit is used up: answers that were saved earlier.
+Every question is first answered WITHOUT AI, by normal code (src/quick_answers.py). That takes about a second, is free
+and has no limit. Under the answer is a button to ask an AI model instead (Module 10):
+  - On your laptop: a local model.
+  - On the public website with an AI key in its secrets: a borrowed model, with fair-use limits for visitors.
+  - On the public website without the key: no button. If the AI fails, answers that were saved earlier are shown.
 """
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -19,17 +21,19 @@ from fair_use import LONGEST_QUESTION, VISITOR_LIMIT, FairUse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import cloud_model
+import quick_answers
 from ask import MODEL, ask
 
 DEMO = st.session_state.get("public_demo", False)
 CLOUD = cloud_model.service()
+HAS_AI = bool(CLOUD) or not DEMO
 SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
 
 EXAMPLES = [
     "Which assets need attention?",
     "When was AHU-02 last serviced?",
     "Why is the Library too hot?",
-    "Which safety certificates are overdue?",
+    "Show all sensor readings",
 ]
 DOING = {
     "what_needs_attention": "Checking alerts, certificates and urgent jobs",
@@ -48,6 +52,8 @@ def show_sources(message):
         st.warning(f"Check this answer. These are not in our data: {', '.join(message['unproven'])}")
     if message.get("mixed"):
         st.warning(f"Check this answer. These do not belong together in our data: {', '.join(message['mixed'])}")
+    if not message["steps"] and message.get("quick"):
+        return
     if not message["steps"]:
         st.caption("⚪ No building data was used for this answer.")
         return
@@ -70,7 +76,26 @@ def fair_use():
     return FairUse(CLOUD["answers_a_day"])  # one for the whole website, not one for each visitor
 
 
-def answer(question):
+def quick_answer(question):
+    """Answer with normal code, without AI. Returns the same as ai_answer()."""
+    history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][:-1]]
+    started = time.monotonic()
+    try:
+        with st.spinner("Looking in our data..."):
+            result = quick_answers.answer(question, history, at=ui.moment())
+    except httpx.HTTPError:
+        if DEMO:
+            return "**The free server is not answering.** Wait a minute, then ask again.", None
+        problem = "**The API is not answering.** Start it in another Ubuntu window, then ask again:"
+        return problem, "uv run python -m uvicorn api:app --app-dir src"
+    except RuntimeError as error:  # the API is an old version
+        return f"**{error}**", None
+    result |= {"quick": True, "question": question, "seconds": time.monotonic() - started}
+    st.session_state["chat"].append({"role": "assistant", "content": result["answer"], **result})
+    return None, None
+
+
+def ai_answer(question):
     """Returns (problem, command to fix it), or (None, None) when the answer is in the chat."""
     history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][-7:-1]]
     if not (DEMO and CLOUD):
@@ -153,24 +178,18 @@ def saved_chat():
 
 
 st.title("Ask the building")
-if DEMO and not CLOUD:
-    saved_chat()
-    st.stop()
+st.caption(
+    "⚡ Fast answers from our own data, without an AI model. Ask about rooms, equipment, repairs, alerts, "
+    "certificates and data quality. It can only read, never change anything."
+)
 if CLOUD:
     st.caption(
-        "A free AI model looks up every fact in our own data. It can only read, never change anything. "
-        "AI can make mistakes, so check the source under the answer."
+        f"🤖 The button **Ask the AI** under an answer is optional and slower. 🔒 It sends your question to "
+        f"{CLOUD['name']}, an outside AI service, which may use it to improve AI models. Do not type personal "
+        "information. AI can make mistakes." + (f" Each visitor gets {VISITOR_LIMIT} AI answers." if DEMO else "")
     )
-    st.caption(
-        f"🔒 Your question is sent to {CLOUD['name']}, an outside AI service, and may be used to improve AI "
-        "models. Do not type personal information. "
-        + (f"Each visitor gets {VISITOR_LIMIT} new answers." if DEMO else "")
-    )
-else:
-    st.caption(
-        f"A free AI model ({MODEL}) that runs on this computer. It looks up every fact in our own data. "
-        "It can only read, never change anything."
-    )
+elif HAS_AI:
+    st.caption(f"🤖 The button **Ask the AI** under an answer is optional. It uses {MODEL} on this computer.")
 st.session_state.setdefault("chat", [])
 
 clicked = None
@@ -188,19 +207,34 @@ for message in st.session_state["chat"]:
         st.markdown(message["content"])
         if message["role"] == "assistant":
             show_sources(message)
+            if message.get("quick"):
+                st.caption(f"⚡ Answered in {max(message['seconds'], 0.1):.1f} seconds, without AI.")
+
+ask_ai = None  # the question that the visitor wants to give to the AI
+last = st.session_state["chat"][-1] if st.session_state["chat"] else {}
+if HAS_AI and last.get("quick"):
+    label = "🤖 Not what you meant? Ask the AI (slower)" if last["understood"] else "🤖 Ask the AI (slower)"
+    if st.button(label):
+        ask_ai = last["question"]
 
 typed = st.chat_input(
     "Ask about rooms, equipment, repairs, certificates...", max_chars=LONGEST_QUESTION if DEMO else None
 )
-question = typed or clicked
+question = typed or clicked or ask_ai
 if question:
-    st.session_state["chat"].append({"role": "user", "content": question})
-    with st.chat_message("user"):
-        st.markdown(question)
+    if ask_ai:
+        quick = st.session_state["chat"].pop()  # the AI's answer takes the place of the quick one
+    else:
+        st.session_state["chat"].append({"role": "user", "content": question})
+        with st.chat_message("user"):
+            st.markdown(question)
     with st.chat_message("assistant"):
-        problem, command = answer(question)
+        problem, command = ai_answer(question) if ask_ai else quick_answer(question)
         if problem:
-            st.session_state["chat"].pop()  # an unanswered question should not confuse the next one
+            if ask_ai:
+                st.session_state["chat"].append(quick)
+            else:
+                st.session_state["chat"].pop()  # an unanswered question should not confuse the next one
             st.error(problem)
             if command:
                 st.code(command, language="bash")
