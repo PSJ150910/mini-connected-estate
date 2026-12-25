@@ -15,7 +15,7 @@ from api_client import get_now, wait_for_api
 
 st.set_page_config(page_title="Greenfield Academy twin", page_icon="🏫", layout="wide")
 
-# The public website (Module 10) has no live stream, and visitors cannot change anything
+# The public website (Module 10) has no real sensors, and visitors cannot change anything
 st.session_state["public_demo"] = demo = wait_for_api()["public_demo"]
 
 page = st.navigation(
@@ -43,9 +43,12 @@ st.session_state.setdefault("replay_time", time(11, 0))
 with st.sidebar:
     st.radio(
         "Show me",
-        ["Recorded"] if demo else ["Recorded", "Live"],
+        ["Recorded", "Live"],
         key="time_mode",
-        captions=["Pick a day from the sensor history", "Needs the live stream (Module 5)"][: 1 if demo else 2],
+        captions=[
+            "Pick a day from the sensor history",
+            "Simulated: a school week, played fast" if demo else "Needs the live stream (Module 5)",
+        ],
     )
     if st.session_state["time_mode"] == "Recorded":
         status = get_now("/twin/status")

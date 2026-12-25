@@ -48,8 +48,19 @@ def service(monkeypatch):
 
 
 def test_without_a_key_nothing_goes_to_the_internet(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    for service in cloud_model.SERVICES:
+        monkeypatch.delenv(service["secret"], raising=False)
     assert not cloud_model.is_on()
+
+
+def test_another_key_switches_to_another_service(service, monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "other-key")
+    service.replies = [(200, {"role": "assistant", "content": "ok"})]
+    cloud_model.chat([{"role": "user", "content": "hello"}])
+    asked = service.asked[0]
+    assert asked["url"].startswith("https://openrouter.ai/") and asked["key"] == "Bearer other-key"
+    assert asked["model"].endswith(":free")  # a paid model must never be used
 
 
 def test_a_whole_question_with_a_tool(service, monkeypatch):
@@ -112,8 +123,7 @@ def test_every_pdf_is_in_the_saved_text():
 
 
 def test_fair_use_limits(monkeypatch):
-    monkeypatch.setattr(fair_use, "DAY_LIMIT", 2)
-    limit = fair_use.FairUse()
+    limit = fair_use.FairUse(day_limit=2)
     assert "this visit" in limit.take(fair_use.VISITOR_LIMIT)
     assert limit.take(0) is None and limit.take(1) is None
     assert "today" in limit.take(0)
@@ -124,7 +134,7 @@ def test_fair_use_limits(monkeypatch):
 
 
 def test_a_repeated_question_is_remembered_until_tomorrow(monkeypatch):
-    limit = fair_use.FairUse()
+    limit = fair_use.FairUse(day_limit=2)
     limit.remember("When was AHU-02 last serviced?", "11:00", {"answer": "yes"})
     assert limit.remembered("when was  ahu-02 last serviced", "11:00") == {"answer": "yes"}
     assert limit.remembered("when was ahu-02 last serviced", "12:00") is None  # another moment, another answer

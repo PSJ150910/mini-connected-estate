@@ -1,15 +1,13 @@
 """A BORROWED AI MODEL for the public website, which has no graphics card (Module 10).
 
-On your laptop Ollama runs the model. On the website the same questions go over the internet to Groq, a company
-that runs open AI models on its own computers and has a free plan. src/ask.py stays the same for both.
+On your laptop Ollama runs the model. On the website the same questions go over the internet to a company that
+runs open AI models on its own computers and has a free plan. src/ask.py stays the same for both.
 
-It is switched on by one secret, GROQ_API_KEY. The key is a password: it belongs in Streamlit's Secrets box,
-never in the code, on GitHub or in a chat.
+It is switched on by ONE secret, the key of one of the SERVICES below. The key is a password: it belongs in
+Streamlit's Secrets box, never in the code, on GitHub or in a chat.
 
-Free plans change often. These two optional settings move the website to another service without new code
-(any service that understands the "OpenAI format", which is most of them):
-    CLOUD_URL     for example https://api.groq.com/openai/v1
-    CLOUD_MODELS  names with a comma between them, best one first
+Free plans change often. If a model is retired, the optional setting CLOUD_MODELS replaces the list without new
+code: names with a comma between them, best one first. CLOUD_URL does the same for the address.
 """
 
 import json
@@ -19,9 +17,23 @@ import time
 import httpx
 from ollama import Message
 
-URL = "https://api.groq.com/openai/v1"
-# Groq counts the free limit for each model, so when one is used up the next one takes over
-MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
+SERVICES = [  # the first one that has a key is used
+    {
+        "name": "Groq",
+        "secret": "GROQ_API_KEY",
+        "url": "https://api.groq.com/openai/v1",
+        # Groq counts the free limit for each model, so when one is used up the next one takes over
+        "models": "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b",
+        "answers_a_day": 80,  # 100 requests a day for each model, and one answer needs 2 or 3
+    },
+    {
+        "name": "OpenRouter",
+        "secret": "OPENROUTER_API_KEY",
+        "url": "https://openrouter.ai/api/v1",
+        "models": "google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-26b-a4b-it:free",
+        "answers_a_day": 20,  # 50 requests a day for all models together
+    },
+]
 LONGEST_ANSWER = 1500  # in tokens (a token is about 3/4 of a word). Long answers eat the free limit.
 _rest_until = {}  # model -> the time when we may ask it again
 
@@ -34,16 +46,17 @@ class CloudKeyProblem(Exception):
     """The key is wrong or was deleted. Waiting does not help."""
 
 
-def key():
-    return os.environ.get("GROQ_API_KEY", "").strip()
+def service():
+    """The service that we have a key for, or None."""
+    return next((s for s in SERVICES if os.environ.get(s["secret"], "").strip()), None)
 
 
 def is_on():
-    return bool(key())
+    return service() is not None
 
 
 def models():
-    return [m.strip() for m in os.environ.get("CLOUD_MODELS", MODELS).split(",") if m.strip()]
+    return [m.strip() for m in os.environ.get("CLOUD_MODELS", service()["models"]).split(",") if m.strip()]
 
 
 def openai_format(talk):
@@ -88,6 +101,8 @@ def ollama_format(reply):
 
 def thinking(model):
     """Long thinking makes answers slower and uses up the free limit. Each model family has its own switch."""
+    if service()["name"] == "OpenRouter":  # it translates this for every model
+        return {"reasoning": {"effort": "low"}}
     if "gpt-oss" in model:
         return {"reasoning_effort": "low", "include_reasoning": False}
     if "qwen" in model:
@@ -97,10 +112,11 @@ def thinking(model):
 
 def chat(talk, tools=None):
     """Send the conversation to the first model that is free. Same job as ollama.chat()."""
-    question = {"messages": openai_format(talk), "temperature": 0, "max_completion_tokens": LONGEST_ANSWER}
+    question = {"messages": openai_format(talk), "temperature": 0, "max_tokens": LONGEST_ANSWER}
     if tools:
         question["tools"] = [tool.model_dump(exclude_none=True) for tool in tools]
-    url = os.environ.get("CLOUD_URL", URL).rstrip("/") + "/chat/completions"
+    url = os.environ.get("CLOUD_URL", service()["url"]).rstrip("/") + "/chat/completions"
+    key = os.environ[service()["secret"]].strip()
     for model in models():
         if time.monotonic() < _rest_until.get(model, 0):
             continue
@@ -108,7 +124,7 @@ def chat(talk, tools=None):
             answer = httpx.post(
                 url,
                 json={"model": model, **question, **thinking(model)},
-                headers={"Authorization": f"Bearer {key()}"},
+                headers={"Authorization": f"Bearer {key}"},
                 timeout=60,
             )
             if answer.status_code in (401, 403):

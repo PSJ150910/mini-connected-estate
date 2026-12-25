@@ -54,8 +54,9 @@ Until now the project was like a home-cooked meal: wonderful, but only in my kit
 ### 3. What is different on the public website
 
 1. **Visitors can look, but not change anything.** The API refuses to close alerts, and uploads are limited to 5 MB. Render switches this on with `PUBLIC_DEMO=1`.
-2. **The chat borrows an AI model.** My own model needs a graphics card, and free hosting has none. So the website sends the question to [Groq](https://console.groq.com), a company that runs open AI models and has a free plan without a bank card. When the free limit is used up, the page shows six saved answers of my own model instead. See section 9.
-3. **There is no live stream,** only recorded days.
+2. **The chat borrows an AI model.** My own model needs a graphics card, and free hosting has none. So the website sends the question to a free service that runs open AI models: [Groq](https://console.groq.com) or [OpenRouter](https://openrouter.ai). Neither needs a bank card. When the free limit is used up, the page shows six saved answers of my own model instead. See section 9.
+3. **"Live" is a simulation.** Our school is not real, so it has no real sensors. On the laptop a program sends old readings over MQTT. The free server is too small for that, so it plays one recorded school week (1 to 5 June 2026) with a clock: 1 second is 3 minutes, and nights are skipped (`src/demo_clock.py`). The page says that it is a simulation. New alerts are not raised there.
+   In a real building only this part changes: real sensors would send to the MQTT broker from Module 5.
 4. **It waits for a sleeping API.** The first visitor sees "Waking up the free server" and not an error.
 
 ### 4. Hands-on steps
@@ -122,13 +123,14 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 | Would the API fit in Render's 512 MB? | It loads pandas, a BIM library and 119 MB of data | Tested with a container limited to 512 MB. Every page and the handover check worked, at about 400 MB |
 | **The chat gave a wrong date.** Asked for all 10 overdue certificates at once, it said that Block C's fire risk assessment ran out on 1 November 2026. That is Block A's date. Block C's ran out on 10 October 2025 | The small model mixed up two rows. The honesty check of Module 9 only tests that a date exists somewhere in the facts, not that it belongs to that asset | The program now checks that the ID and the date stand together in one fact. If not, the AI sees the right facts and must write its answer again. If it is still wrong, a yellow warning appears. I showed the real model a wrong answer on purpose, and it corrected both dates. The check covers IDs and dates, not every word |
 | The website could not search the PDFs the way my laptop does | Search by meaning needs Ollama, the database and a lot of memory | On the website a small word search does it. For 10 test questions both ways put a right PDF on top, or found nothing when there was nothing |
+| Why do the recorded days stop on 31 August? | We made the sensor data in Module 1 for 1 March to 31 August 2026. That covers cold days with heating, hot days, holidays and the planted faults | Not a fault. The start and end dates are in `src/simulate_sensors.py` |
 | Online, the 3D view first said "Could not read this IFC model" and drew the school seconds later | The internet is slower than my laptop. The page asked for a second drawing while the IFC reader was still downloading | All drawings now wait for the same download. Lesson: test with a slow connection too |
 
 ### 8. New files
 
 `Dockerfile`, `.dockerignore`, `docker-compose.yml` (rewritten), `.env.example`, `render.yaml`, `.github/workflows/ci.yml`, `.github/workflows/uptime.yml`, `src/check_module10.py`, `src/save_answers.py`, `dashboard/saved_answers.json`, `tests/test_public_demo.py`, and a new API address `/health`.
 
-Added later for live answers: `src/cloud_model.py` (talks to Groq), `src/doc_words.py` and `data/doc_pages.json` (word search in the PDFs), `dashboard/fair_use.py` (limits for visitors), `tests/test_cloud_model.py`.
+Added later for live answers: `src/cloud_model.py` (talks to Groq or OpenRouter), `src/doc_words.py` and `data/doc_pages.json` (word search in the PDFs), `dashboard/fair_use.py` (limits for visitors), `tests/test_cloud_model.py`.
 
 ### 9. Live AI answers on the public website
 
@@ -142,26 +144,30 @@ Added later for live answers: `src/cloud_model.py` (talks to Groq), `src/doc_wor
 |---|---|
 | Three models in a row: when one is used up, the next one answers | Groq counts the limit for each model |
 | The same first question on the same day is answered from memory | It costs nothing |
-| 10 new answers for each visitor, 80 a day for everybody | One visitor cannot use up everything |
+| 10 new answers for each visitor, and 80 a day for everybody (20 with OpenRouter) | One visitor cannot use up everything |
 | Questions of at most 300 letters | Long texts eat tokens |
 | Saved answers when nothing else works | A visitor always sees something |
 
-**Which free service?** I compared three on 25 December 2026:
+**Which free service?** I compared four on 25 December 2026:
 
 | Service | Free? | Result |
 |---|---|---|
-| Groq | Yes, no bank card, small daily limit | Chosen |
+| Groq | Yes, no bank card, 100 requests a day for each model | First choice |
+| OpenRouter | Yes, no bank card, 50 requests a day in total | Second choice. I added it because Groq's sign-in page failed for me |
 | Google Gemini | Yes, but Google may use the questions to improve its products, and does not allow the free plan for visitors from Europe | Not for a public website |
 | Ollama Cloud | No free plan any more, you pay for what you use | Not chosen |
 
 **Privacy.** The question of a visitor goes to an outside company. The page says so, and asks people not to type personal information.
 
 **Switch it on:**
-1. Sign in on https://console.groq.com/keys, click **Create API Key** and copy it. Do not add a bank card, then it can never cost money.
+1. Get a key from one service and copy it. Do not add a bank card, then it can never cost money.
+   - Groq: https://console.groq.com/keys, **Create API Key**
+   - OpenRouter: https://openrouter.ai/settings/keys, create a key
 2. Open https://share.streamlit.io, click the three dots next to the app, then **Settings**, then **Secrets**. Keep the `API_URL` line and add this line under it:
 ```
 GROQ_API_KEY = "paste your key here"
 ```
+For OpenRouter the name is `OPENROUTER_API_KEY`.
 3. Click **Save**, wait a minute, open **Ask the building** and type a question.
 
-To switch it off, delete that line. If free plans change, `CLOUD_URL` and `CLOUD_MODELS` in the same box point the website to another service, without new code.
+To switch it off, delete that line. If a free model is retired, `CLOUD_MODELS` in the same box gives the website other model names, without new code.
