@@ -35,6 +35,7 @@ SERVICES = [  # the first one that has a key is used
         "answers_a_day": 20,  # 50 requests a day for all models together
     },
 ]
+LONGEST_WAIT = 30  # seconds. A slow model is skipped, so a visitor does not wait for minutes.
 LONGEST_ANSWER = 1500  # in tokens (a token is about 3/4 of a word). Long answers eat the free limit.
 _rest_until = {}  # model -> the time when we may ask it again
 
@@ -132,7 +133,7 @@ def chat(talk, tools=None):
                 url,
                 json={"model": model, **question, **thinking(model)},
                 headers={"Authorization": f"Bearer {key}"},
-                timeout=60,
+                timeout=LONGEST_WAIT,
             )
             if answer.status_code in (401, 403):
                 raise CloudKeyProblem

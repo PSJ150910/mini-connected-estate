@@ -63,6 +63,12 @@ def test_another_key_switches_to_another_service(service, monkeypatch):
     assert all(m.endswith((":free", "/free")) for m in cloud_model.models())  # never a paid model
 
 
+def test_only_the_cloud_models_may_write_tables(service, monkeypatch):
+    assert "Markdown table" in ask.system_prompt(None)
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert "No tables" in ask.system_prompt(None)
+
+
 def test_a_whole_question_with_a_tool(service, monkeypatch):
     facts = {"found": True, "jobs": ["WO-1 was completed on 14 August 2026"], "sources": [{"label": "x", "path": "/"}]}
     monkeypatch.setitem(ask.BY_NAME, "repair_history", lambda name: facts)
