@@ -18,7 +18,7 @@ A digital twin is a digital copy of a real building that stays connected to its 
 | **Safety certificates** | Reads the PDFs and shows what is overdue or missing |
 | **Handover check** | Tests a BIM model (IFC) against written requirements (IDS), pass or fail |
 | **3D dashboard** | Click a room to see its temperature, repairs and documents |
-| **Ask the building** | A local AI model answers in plain English and shows its sources |
+| **Ask the building** | An AI model answers in plain English and shows its sources. It runs on your own computer, or on a free cloud service for the public website |
 
 ## Run it with one command
 
@@ -51,7 +51,7 @@ flowchart LR
     DB --> API[API<br/>FastAPI]
     API --> DASH[Dashboard and 3D viewer<br/>Streamlit, three.js]
     API --> TOOLS[8 read-only tools]
-    TOOLS --> AI[Local AI model<br/>Ollama]
+    TOOLS --> AI[AI model<br/>Ollama or Groq]
     AI --> DASH
 ```
 
@@ -59,15 +59,15 @@ The dashboard never opens the database itself. It asks the API for everything, s
 
 ## What I checked
 
-- 107 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
+- 121 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
 - The name matching is marked against an answer key ([Module 2 journal](docs/journal-module-2.md)).
-- The AI chat passed an exam of 17 questions with known answers, trick questions included ([Module 9 journal](docs/journal-module-9.md)). The exam was also used to fix mistakes, so new questions may score lower.
+- The AI chat passed an exam of 17 questions with known answers, trick questions included ([Module 9 journal](docs/journal-module-9.md)). That was the local model. The cloud models of the public website have not taken the exam. The exam was also used to fix mistakes, so new questions may score lower.
 
 All data is made up. The faults in it were planted on purpose, to see if the twin finds them.
 
 ## Tech stack
 
-Python 3.13, FastAPI, SQLite (or PostgreSQL with TimescaleDB), pandas, Pandera, scikit-learn, MQTT (Mosquitto), IfcOpenShell, IDS, Brick, Streamlit, Plotly, web-ifc, three.js, Ollama, MCP, Chroma, Docker, GitHub Actions, uv, Ruff. All free.
+Python 3.13, FastAPI, SQLite (or PostgreSQL with TimescaleDB), pandas, Pandera, scikit-learn, MQTT (Mosquitto), IfcOpenShell, IDS, Brick, Streamlit, Plotly, web-ifc, three.js, Ollama, Groq, MCP, Chroma, Docker, GitHub Actions, uv, Ruff. All free.
 
 ## Work on the code
 

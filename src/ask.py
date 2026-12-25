@@ -6,6 +6,8 @@ How it works (this loop is what people call an "AI agent"):
   3. WE run that function (src/twin_tools.py), and send the facts back.
   4. The model writes the answer from those facts. We add the sources ourselves, so they can't be invented.
 
+On the public website step 1 goes to a borrowed model instead (src/cloud_model.py). The rest is the same.
+
 Needs the API running, and Ollama. Then:
     uv run python src/ask.py "When was AHU-02 last serviced?"
 """
@@ -21,6 +23,7 @@ from typing import Literal, get_args, get_origin, get_type_hints
 import ollama
 from ollama._utils import convert_function_to_tool
 
+import cloud_model
 from twin_tools import TOOLS
 
 MODEL = os.environ.get("TWIN_MODEL", "qwen3.5:4b")
@@ -58,7 +61,7 @@ Rules:
 - A cause of an alert is a suspicion, not proof. Say "probably" and suggest what to inspect.
 - You can only read. If asked to change, close, book or order something, say you can't and that a person must do it.
 - If the question is not about this campus, say you can only answer questions about the campus.
-- If the user asks about you, this chat or its links, no tool is needed. Explain: you are a small AI model on this computer that looks facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
+- If the user asks about you, this chat or its links, no tool is needed. Explain: you are {who} that looks facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
 - Copy IDs, dates and numbers exactly as the tool gives them.
 - If you list items, list all of them, in the order of the tool. Do not say which one is the most urgent unless the tool says so.
 - Answer first, in simple English, in one to four short sentences. Use a short list only for several items. No tables.
@@ -68,8 +71,9 @@ Rules:
 def system_prompt(at):
     seen = f"{at.day} {at:%B %Y, %H:%M} UTC" if at else "live, or the last recorded moment"
     today = date.today()
+    who = "an open AI model on a free cloud service" if cloud_model.is_on() else "a small AI model on this computer"
     return (
-        f"{RULES}\nToday is {today.day} {today:%B %Y}. Room sensors are shown for this moment: {seen}. "
+        f"{RULES.replace('{who}', who)}\nToday is {today.day} {today:%B %Y}. Room sensors are shown for this moment: {seen}. "
         "Treat that moment as 'now' for room temperatures."
     )
 
@@ -187,6 +191,8 @@ def ask(question, history=(), at=None, model=MODEL, on_step=None):
     steps = []
 
     def ask_model(tools):
+        if cloud_model.is_on():
+            return cloud_model.chat(talk, tools)
         return ollama.chat(
             model=model,
             messages=talk,

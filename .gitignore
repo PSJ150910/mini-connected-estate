@@ -7,6 +7,7 @@ __pycache__/
 
 # Secrets: passwords and API keys never go to GitHub
 .env
+.streamlit/secrets.toml
 
 # Jupyter notebook autosaves
 .ipynb_checkpoints/

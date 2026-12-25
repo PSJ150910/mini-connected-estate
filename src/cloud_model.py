@@ -1,0 +1,124 @@
+"""A BORROWED AI MODEL for the public website, which has no graphics card (Module 10).
+
+On your laptop Ollama runs the model. On the website the same questions go over the internet to Groq, a company
+that runs open AI models on its own computers and has a free plan. src/ask.py stays the same for both.
+
+It is switched on by one secret, GROQ_API_KEY. The key is a password: it belongs in Streamlit's Secrets box,
+never in the code, on GitHub or in a chat.
+
+Free plans change often. These two optional settings move the website to another service without new code
+(any service that understands the "OpenAI format", which is most of them):
+    CLOUD_URL     for example https://api.groq.com/openai/v1
+    CLOUD_MODELS  names with a comma between them, best one first
+"""
+
+import json
+import os
+import time
+
+import httpx
+from ollama import Message
+
+URL = "https://api.groq.com/openai/v1"
+# Groq counts the free limit for each model, so when one is used up the next one takes over
+MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
+LONGEST_ANSWER = 1500  # in tokens (a token is about 3/4 of a word). Long answers eat the free limit.
+_rest_until = {}  # model -> the time when we may ask it again
+
+
+class CloudBusy(Exception):
+    """Every model is used up or not answering. Waiting helps."""
+
+
+class CloudKeyProblem(Exception):
+    """The key is wrong or was deleted. Waiting does not help."""
+
+
+def key():
+    return os.environ.get("GROQ_API_KEY", "").strip()
+
+
+def is_on():
+    return bool(key())
+
+
+def models():
+    return [m.strip() for m in os.environ.get("CLOUD_MODELS", MODELS).split(",") if m.strip()]
+
+
+def openai_format(talk):
+    """Ollama and the OpenAI format write a conversation almost the same way. The difference: there, every
+    tool call has an id, and the tool's result repeats that id."""
+    messages, waiting = [], []
+    for number, message in enumerate(talk):
+        message = message if isinstance(message, dict) else message.model_dump(exclude_none=True)
+        if message["role"] == "tool":
+            messages.append({"role": "tool", "tool_call_id": waiting.pop(0), "content": message["content"]})
+        elif message.get("tool_calls"):
+            calls = [
+                {
+                    "id": f"call_{number}_{i}",
+                    "type": "function",
+                    "function": {
+                        "name": call["function"]["name"],
+                        "arguments": json.dumps(call["function"].get("arguments") or {}),
+                    },
+                }
+                for i, call in enumerate(message["tool_calls"])
+            ]
+            waiting = [call["id"] for call in calls]
+            messages.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": calls})
+        else:
+            messages.append({"role": message["role"], "content": message.get("content") or ""})
+    return messages
+
+
+def ollama_format(reply):
+    """The answer of the service, in the shape that src/ask.py expects."""
+    calls = []
+    for call in reply.get("tool_calls") or []:
+        try:
+            arguments = json.loads(call["function"].get("arguments") or "{}")
+        except json.JSONDecodeError:
+            arguments = {}
+        arguments = arguments if isinstance(arguments, dict) else {}
+        calls.append({"function": {"name": call["function"]["name"], "arguments": arguments}})
+    return Message(role="assistant", content=reply.get("content") or "", tool_calls=calls or None)
+
+
+def thinking(model):
+    """Long thinking makes answers slower and uses up the free limit. Each model family has its own switch."""
+    if "gpt-oss" in model:
+        return {"reasoning_effort": "low", "include_reasoning": False}
+    if "qwen" in model:
+        return {"reasoning_effort": "none"}
+    return {}
+
+
+def chat(talk, tools=None):
+    """Send the conversation to the first model that is free. Same job as ollama.chat()."""
+    question = {"messages": openai_format(talk), "temperature": 0, "max_completion_tokens": LONGEST_ANSWER}
+    if tools:
+        question["tools"] = [tool.model_dump(exclude_none=True) for tool in tools]
+    url = os.environ.get("CLOUD_URL", URL).rstrip("/") + "/chat/completions"
+    for model in models():
+        if time.monotonic() < _rest_until.get(model, 0):
+            continue
+        try:
+            answer = httpx.post(
+                url,
+                json={"model": model, **question, **thinking(model)},
+                headers={"Authorization": f"Bearer {key()}"},
+                timeout=60,
+            )
+            if answer.status_code in (401, 403):
+                raise CloudKeyProblem
+            if answer.status_code == 429:  # "too many requests": it says how many seconds to wait
+                wait = answer.headers.get("retry-after", "")
+                _rest_until[model] = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else 60)
+            if answer.is_success:
+                return ollama_format(answer.json()["choices"][0]["message"])
+        except (httpx.TransportError, ValueError, LookupError):  # no connection, or an answer we can't read
+            pass
+        # Any other problem (for example this model was retired): try the next model
+    raise CloudBusy

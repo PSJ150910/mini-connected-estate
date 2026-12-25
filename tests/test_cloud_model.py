@@ -1,0 +1,132 @@
+"""Module 10 tests: the borrowed AI model of the public website. No key, no internet and no AI are needed.
+
+Run with:  uv run python -m pytest -v tests/test_cloud_model.py
+"""
+
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "dashboard")]
+import fair_use
+
+import ask
+import cloud_model
+import doc_words
+import twin_tools
+
+TOOL_CALL = {"role": "assistant", "content": None, "tool_calls": [
+    {"id": "abc", "type": "function", "function": {"name": "repair_history", "arguments": '{"name": "AHU-02"}'}}]}  # fmt: skip
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """A pretend Groq. Put its answers in `service.replies`, and read what it was asked in `service.asked`."""
+
+    class Service:
+        def __init__(self):
+            self.replies, self.asked = [], []
+
+        def post(self, url, json, headers, timeout):
+            self.asked.append({"url": url, "key": headers["Authorization"], **json})
+            status, message, *extra = self.replies.pop(0)
+            body = {"choices": [{"message": message}]} if status == 200 else {"error": {"message": "no"}}
+            return httpx.Response(status, json=body, headers=extra[0] if extra else {})
+
+    pretend = Service()
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.delenv("CLOUD_MODELS", raising=False)
+    monkeypatch.delenv("CLOUD_URL", raising=False)
+    monkeypatch.setattr(cloud_model, "_rest_until", {})
+    monkeypatch.setattr(cloud_model.httpx, "post", pretend.post)
+    return pretend
+
+
+def test_without_a_key_nothing_goes_to_the_internet(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert not cloud_model.is_on()
+
+
+def test_a_whole_question_with_a_tool(service, monkeypatch):
+    facts = {"found": True, "jobs": ["WO-1 was completed on 14 August 2026"], "sources": [{"label": "x", "path": "/"}]}
+    monkeypatch.setitem(ask.BY_NAME, "repair_history", lambda name: facts)
+    service.replies = [(200, TOOL_CALL), (200, {"role": "assistant", "content": "On 14 August 2026 (WO-1)."})]
+    result = ask.ask("When was AHU-02 last serviced?")
+    assert result["answer"] == "On 14 August 2026 (WO-1)."
+    assert result["steps"][0]["arguments"] == {"name": "AHU-02"}
+    assert not result["unproven"] and not result["mixed"]
+    assert service.asked[0]["key"] == "Bearer test-key" and len(service.asked[0]["tools"]) == 8
+    call, answer = service.asked[1]["messages"][-2:]
+    assert call["tool_calls"][0]["id"] == answer["tool_call_id"]  # the service refuses a result without its id
+    assert "14 August 2026" in answer["content"] and "sources" not in answer["content"]
+
+
+def test_a_used_up_model_hands_over_and_rests(service):
+    fine = {"role": "assistant", "content": "ok"}
+    service.replies = [(429, None, {"retry-after": "30"}), (200, fine), (200, fine)]
+    cloud_model.chat([{"role": "user", "content": "hello"}])
+    cloud_model.chat([{"role": "user", "content": "hello"}])
+    first, second, _ = cloud_model.models()
+    assert [a["model"] for a in service.asked] == [first, second, second]
+
+
+def test_all_models_used_up(service):
+    service.replies = [(429, None), (413, None), (503, None)]
+    with pytest.raises(cloud_model.CloudBusy):
+        cloud_model.chat([{"role": "user", "content": "hello"}])
+
+
+def test_a_wrong_key_is_not_called_busy(service):
+    service.replies = [(401, None)]
+    with pytest.raises(cloud_model.CloudKeyProblem):
+        cloud_model.chat([{"role": "user", "content": "hello"}])
+
+
+def test_broken_arguments_do_not_stop_the_chat():
+    call = {"function": {"name": "data_quality", "arguments": "{not json"}}
+    assert cloud_model.ollama_format({"tool_calls": [call]}).tool_calls[0].function.arguments == {}
+
+
+@pytest.mark.parametrize(
+    ("question", "file"),
+    [("make and model of the boilers", "Boiler_manual_Evomax.pdf"), ("who made the elevator?", "Lift_OM_Manual.pdf"),
+     ("manufacturer of AHU-03", "AHU3_manual.pdf"), ("solar panels", "Solar PV handover pack.pdf")],
+)  # fmt: skip
+def test_word_search_finds_the_right_pdf(service, question, file):
+    assert twin_tools.search_documents(question)["documents"][0]["file"] == file
+
+
+def test_word_search_can_find_nothing(service):
+    assert not twin_tools.search_documents("cricket score")["found"]
+
+
+def test_every_pdf_is_in_the_saved_text():
+    """If this fails, a PDF was added or removed: run  uv run python src/doc_words.py"""
+    saved = {page["file"] for page in json.loads(doc_words.PAGES.read_text(encoding="utf-8"))}
+    assert saved == {path.name for path in (ROOT / "data" / "raw" / "docs").glob("*.pdf")}
+
+
+def test_fair_use_limits(monkeypatch):
+    monkeypatch.setattr(fair_use, "DAY_LIMIT", 2)
+    limit = fair_use.FairUse()
+    assert "this visit" in limit.take(fair_use.VISITOR_LIMIT)
+    assert limit.take(0) is None and limit.take(1) is None
+    assert "today" in limit.take(0)
+    limit.give_back()
+    assert limit.take(0) is None
+    monkeypatch.setattr(fair_use, "today", lambda: date(2099, 1, 1))
+    assert limit.take(0) is None  # a new day starts at zero
+
+
+def test_a_repeated_question_is_remembered_until_tomorrow(monkeypatch):
+    limit = fair_use.FairUse()
+    limit.remember("When was AHU-02 last serviced?", "11:00", {"answer": "yes"})
+    assert limit.remembered("when was  ahu-02 last serviced", "11:00") == {"answer": "yes"}
+    assert limit.remembered("when was ahu-02 last serviced", "12:00") is None  # another moment, another answer
+    monkeypatch.setattr(fair_use, "today", lambda: date(2099, 1, 1))
+    assert limit.remembered("When was AHU-02 last serviced?", "11:00") is None
