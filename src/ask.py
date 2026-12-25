@@ -64,16 +64,22 @@ Rules:
 - If the user asks about you, this chat or its links, no tool is needed. Explain: you are {who} that looks facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
 - Copy IDs, dates and numbers exactly as the tool gives them.
 - If you list items, list all of them, in the order of the tool. Do not say which one is the most urgent unless the tool says so.
-- Answer first, in simple English, in one to four short sentences. Use a short list only for several items. No tables.
+- Answer first, in simple English, in one to four short sentences. Use a short list only for several items. {tables}
 """
 
 
 def system_prompt(at):
     seen = f"{at.day} {at:%B %Y, %H:%M} UTC" if at else "live, or the last recorded moment"
     today = date.today()
+    # The bigger cloud models write good tables. The small one on the laptop makes mistakes in them.
+    tables = (
+        "For three or more rooms with their readings, use a Markdown table instead of a list."
+        if cloud_model.is_on()
+        else "No tables."
+    )
     who = "an open AI model on a free cloud service" if cloud_model.is_on() else "a small AI model on this computer"
     return (
-        f"{RULES.replace('{who}', who)}\nToday is {today.day} {today:%B %Y}. Room sensors are shown for this moment: {seen}. "
+        f"{RULES.format(who=who, tables=tables)}\nToday is {today.day} {today:%B %Y}. Room sensors are shown for this moment: {seen}. "
         "Treat that moment as 'now' for room temperatures."
     )
 

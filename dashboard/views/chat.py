@@ -101,7 +101,10 @@ def ask_the_model(question, history):
             )
         except cloud_model.CloudBusy:
             status.update(label="The free AI service is busy", state="error")
-            return "**The free AI service is busy or its limit is used up.** Try again in a minute.", None
+            return "**The free AI models are overloaded just now.** Try again in a minute.", None
+        except cloud_model.CloudRefused:
+            status.update(label="The AI service refused the question", state="error")
+            return "**The AI service could not answer this.** The owner can see the reason in the app's log.", None
         except cloud_model.CloudKeyProblem:
             status.update(label="The AI service refused the key", state="error")
             return "**Live answers are switched off just now.** The owner of this website must renew the AI key.", None

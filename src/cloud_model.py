@@ -30,16 +30,22 @@ SERVICES = [  # the first one that has a key is used
         "name": "OpenRouter",
         "secret": "OPENROUTER_API_KEY",
         "url": "https://openrouter.ai/api/v1",
-        "models": "google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free,google/gemma-4-26b-a4b-it:free",
+        # Popular free models are often overloaded. The last name lets OpenRouter pick any free model that works.
+        "models": "recursive/flint-v1.1:free,nvidia/nemotron-3.5-lightning:free,openrouter/free",
         "answers_a_day": 20,  # 50 requests a day for all models together
     },
 ]
+LONGEST_WAIT = 30  # seconds. A slow model is skipped, so a visitor does not wait for minutes.
 LONGEST_ANSWER = 1500  # in tokens (a token is about 3/4 of a word). Long answers eat the free limit.
 _rest_until = {}  # model -> the time when we may ask it again
 
 
 class CloudBusy(Exception):
-    """Every model is used up or not answering. Waiting helps."""
+    """Every model is used up or overloaded. Waiting helps."""
+
+
+class CloudRefused(Exception):
+    """The models are not busy, but refused the question. Waiting does not help: read the log."""
 
 
 class CloudKeyProblem(Exception):
@@ -117,15 +123,17 @@ def chat(talk, tools=None):
         question["tools"] = [tool.model_dump(exclude_none=True) for tool in tools]
     url = os.environ.get("CLOUD_URL", service()["url"]).rstrip("/") + "/chat/completions"
     key = os.environ[service()["secret"]].strip()
+    busy = False
     for model in models():
         if time.monotonic() < _rest_until.get(model, 0):
+            busy = True
             continue
         try:
             answer = httpx.post(
                 url,
                 json={"model": model, **question, **thinking(model)},
                 headers={"Authorization": f"Bearer {key}"},
-                timeout=60,
+                timeout=LONGEST_WAIT,
             )
             if answer.status_code in (401, 403):
                 raise CloudKeyProblem
@@ -134,7 +142,11 @@ def chat(talk, tools=None):
                 _rest_until[model] = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else 60)
             if answer.is_success:
                 return ollama_format(answer.json()["choices"][0]["message"])
-        except (httpx.TransportError, ValueError, LookupError):  # no connection, or an answer we can't read
-            pass
-        # Any other problem (for example this model was retired): try the next model
-    raise CloudBusy
+            problem = f"{answer.status_code} {answer.text[:300]}"
+            busy = busy or answer.status_code in (429, 503)
+        except (httpx.TransportError, ValueError, LookupError) as error:  # no connection, or an unreadable answer
+            problem = repr(error)
+            busy = True
+        # Any other problem (for example this model was retired): write it in the log and try the next model
+        print(f"AI model {model} did not answer: {problem}")
+    raise CloudBusy if busy else CloudRefused
