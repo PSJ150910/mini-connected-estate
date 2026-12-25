@@ -5,6 +5,8 @@
 **Date:** 25 Dec 2026
 **Goal:** a stranger can run the whole project with one command, GitHub tests every change by itself, and anyone can open the twin in a browser.
 
+**Result:** online. Dashboard: https://greenfield-academy-twin.streamlit.app · API: https://mini-connected-estate-api.onrender.com/docs
+
 ---
 
 ### 1. The story of this module
@@ -119,6 +121,7 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 | The plan's hosting tips are ageing | Free offers change: Hugging Face, a popular choice, now lists Docker Spaces as paid | Checked the limits of Render and Streamlit before building |
 | Would the API fit in Render's 512 MB? | It loads pandas, a BIM library and 119 MB of data | Tested with a container limited to 512 MB. Every page and the handover check worked, at about 400 MB |
 | **The chat gave a wrong date.** Asked for all 10 overdue certificates at once, it said that Block C's fire risk assessment ran out on 1 November 2026. That is Block A's date. Block C's ran out on 10 October 2025 | The small model mixed up two rows. The honesty check of Module 9 only tests that a date exists somewhere in the facts, not that it belongs to that asset | Not solved yet. The website uses a smaller question, and I compared its answers with the data. For a long list, trust the Compliance page, not the chat |
+| Online, the 3D view first said "Could not read this IFC model" and drew the school seconds later | The internet is slower than my laptop. The page asked for a second drawing while the IFC reader was still downloading | All drawings now wait for the same download. Lesson: test with a slow connection too |
 
 ### 8. New files
 

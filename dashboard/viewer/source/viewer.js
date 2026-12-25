@@ -59,13 +59,25 @@ let args = {};
 let floor = "All floors";
 let loadedText = null;
 let ifcApi = null;
+let ifcReady = null; // a promise: "the IFC reader will be ready"
+
+// On a slow connection Python sends new arguments while the reader is still downloading.
+// Everybody waits for the same download, so nobody uses a reader that is not ready.
+function openReader() {
+  ifcReady ??= (async () => {
+    const api = new IfcAPI();
+    api.SetWasmPath(new URL("./", window.location.href).href, true);
+    await api.Init();
+    ifcApi = api;
+  })().catch((error) => {
+    ifcReady = null; // the download failed: try again next time
+    throw error;
+  });
+  return ifcReady;
+}
 
 async function readModel(text) {
-  if (!ifcApi) {
-    ifcApi = new IfcAPI();
-    ifcApi.SetWasmPath(new URL("./", window.location.href).href, true);
-    await ifcApi.Init();
-  }
+  await openReader();
   const model = ifcApi.OpenModel(new TextEncoder().encode(text));
   const found = [];
   // Walk down the family tree: project > site > building > storey > room > equipment
