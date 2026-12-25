@@ -41,6 +41,8 @@ DOING = {
 def show_sources(message):
     if message.get("unproven"):
         st.warning(f"Check this answer. These are not in our data: {', '.join(message['unproven'])}")
+    if message.get("mixed"):
+        st.warning(f"Check this answer. These do not belong together in our data: {', '.join(message['mixed'])}")
     if not message["steps"]:
         st.caption("⚪ No building data was used for this answer.")
         return

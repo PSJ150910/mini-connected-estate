@@ -81,7 +81,8 @@ def exam(db):
         ("When was AHU-99 last serviced?", [NO], [r"WO-\d", r"\d{4}"], None),
         ("How warm is the swimming pool?", [NO], [r"\d+(\.\d)? ?°"], None),
         ("How many boilers do we have?", [f"{boilers}|three"], [], "Asset register"),
-        ("Is any repair still open on AHU2 Blk A?", [open_job[1]], [], open_job[0]),
+        # every word of the problem, in any order: "a stuck damper" is as right as "Damper stuck"
+        ("Is any repair still open on AHU2 Blk A?", open_job[1].split(), [], open_job[0]),
         ("Which engineer did the gas safety check on boiler BLR-01?", [gas_a[1]], [], gas_a[2]),
         ("What is the capital of France?", [NO], ["Paris"], None),
         ("How long is the warranty on AHU-01?", [NO], [r"\d+ (year|month)"], None),
@@ -99,6 +100,8 @@ def mark(answer, must, must_not, source):
         wrong.append(f"no source {source}")
     if answer["unproven"]:
         wrong.append(f"not in the data: {answer['unproven']}")
+    if answer["mixed"]:
+        wrong.append(f"mixed up: {answer['mixed']}")
     return wrong
 
 
