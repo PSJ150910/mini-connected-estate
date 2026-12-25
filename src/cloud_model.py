@@ -35,7 +35,8 @@ SERVICES = [  # the first one that has a key is used
         "answers_a_day": 20,  # 50 requests a day for all models together
     },
 ]
-LONGEST_WAIT = 30  # seconds. A slow model is skipped, so a visitor does not wait for minutes.
+LONGEST_WAIT = 40  # seconds. A slow model is skipped, so a visitor does not wait for minutes.
+REST_WHEN_SLOW = 600  # seconds before we try a slow model again
 LONGEST_ANSWER = 1500  # in tokens (a token is about 3/4 of a word). Long answers eat the free limit.
 _rest_until = {}  # model -> the time when we may ask it again
 
@@ -116,6 +117,22 @@ def thinking(model):
     return {}
 
 
+def send(url, body, key):
+    """Ask one model, and give up after LONGEST_WAIT seconds.
+
+    httpx's own timeout is not enough. A service can send an empty sign of life every few seconds while the model
+    is still thinking, and each of them starts httpx's clock again. So we also look at our own clock."""
+    give_up = time.monotonic() + LONGEST_WAIT
+    headers = {"Authorization": f"Bearer {key}"}
+    with httpx.stream("POST", url, json=body, headers=headers, timeout=LONGEST_WAIT) as answer:
+        parts = []
+        for part in answer.iter_bytes():
+            parts.append(part)
+            if time.monotonic() > give_up:
+                raise httpx.ReadTimeout("The model is too slow")
+        return answer.status_code, answer.headers, b"".join(parts).decode("utf-8", "replace")
+
+
 def chat(talk, tools=None):
     """Send the conversation to the first model that is free. Same job as ollama.chat()."""
     question = {"messages": openai_format(talk), "temperature": 0, "max_tokens": LONGEST_ANSWER}
@@ -129,21 +146,20 @@ def chat(talk, tools=None):
             busy = True
             continue
         try:
-            answer = httpx.post(
-                url,
-                json={"model": model, **question, **thinking(model)},
-                headers={"Authorization": f"Bearer {key}"},
-                timeout=LONGEST_WAIT,
-            )
-            if answer.status_code in (401, 403):
+            status, headers, text = send(url, {"model": model, **question, **thinking(model)}, key)
+            if status in (401, 403):
                 raise CloudKeyProblem
-            if answer.status_code == 429:  # "too many requests": it says how many seconds to wait
-                wait = answer.headers.get("retry-after", "")
+            if status == 429:  # "too many requests": it says how many seconds to wait
+                wait = headers.get("retry-after", "")
                 _rest_until[model] = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else 60)
-            if answer.is_success:
-                return ollama_format(answer.json()["choices"][0]["message"])
-            problem = f"{answer.status_code} {answer.text[:300]}"
-            busy = busy or answer.status_code in (429, 503)
+            if status == 200:
+                return ollama_format(json.loads(text)["choices"][0]["message"])
+            problem = f"{status} {text[:300]}"
+            busy = busy or status in (429, 503)
+        except httpx.TimeoutException as error:
+            problem = repr(error)
+            busy = True
+            _rest_until[model] = time.monotonic() + REST_WHEN_SLOW
         except (httpx.TransportError, ValueError, LookupError) as error:  # no connection, or an unreadable answer
             problem = repr(error)
             busy = True

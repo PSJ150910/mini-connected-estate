@@ -5,7 +5,10 @@ Run with:  uv run python -m pytest -v tests/test_cloud_model.py
 
 import json
 import sys
+import threading
+import time
 from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -32,18 +35,20 @@ def service(monkeypatch):
         def __init__(self):
             self.replies, self.asked = [], []
 
-        def post(self, url, json, headers, timeout):
-            self.asked.append({"url": url, "key": headers["Authorization"], **json})
+        def send(self, url, body, key):
+            self.asked.append({"url": url, "key": key, **body})
             status, message, *extra = self.replies.pop(0)
-            body = {"choices": [{"message": message}]} if status == 200 else {"error": {"message": "no"}}
-            return httpx.Response(status, json=body, headers=extra[0] if extra else {})
+            if status == "slow":
+                raise httpx.ReadTimeout("slow")
+            answer = {"choices": [{"message": message}]} if status == 200 else {"error": {"message": "no"}}
+            return status, extra[0] if extra else {}, json.dumps(answer)
 
     pretend = Service()
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.delenv("CLOUD_MODELS", raising=False)
     monkeypatch.delenv("CLOUD_URL", raising=False)
     monkeypatch.setattr(cloud_model, "_rest_until", {})
-    monkeypatch.setattr(cloud_model.httpx, "post", pretend.post)
+    monkeypatch.setattr(cloud_model, "send", pretend.send)
     return pretend
 
 
@@ -59,7 +64,7 @@ def test_another_key_switches_to_another_service(service, monkeypatch):
     service.replies = [(200, {"role": "assistant", "content": "ok"})]
     cloud_model.chat([{"role": "user", "content": "hello"}])
     asked = service.asked[0]
-    assert asked["url"].startswith("https://openrouter.ai/") and asked["key"] == "Bearer other-key"
+    assert asked["url"].startswith("https://openrouter.ai/") and asked["key"] == "other-key"
     assert all(m.endswith((":free", "/free")) for m in cloud_model.models())  # never a paid model
 
 
@@ -77,7 +82,7 @@ def test_a_whole_question_with_a_tool(service, monkeypatch):
     assert result["answer"] == "On 14 August 2026 (WO-1)."
     assert result["steps"][0]["arguments"] == {"name": "AHU-02"}
     assert not result["unproven"] and not result["mixed"]
-    assert service.asked[0]["key"] == "Bearer test-key" and len(service.asked[0]["tools"]) == 8
+    assert service.asked[0]["key"] == "test-key" and len(service.asked[0]["tools"]) == 8
     call, answer = service.asked[1]["messages"][-2:]
     assert call["tool_calls"][0]["id"] == answer["tool_call_id"]  # the service refuses a result without its id
     assert "14 August 2026" in answer["content"] and "sources" not in answer["content"]
@@ -90,6 +95,42 @@ def test_a_used_up_model_hands_over_and_rests(service):
     cloud_model.chat([{"role": "user", "content": "hello"}])
     first, second, _ = cloud_model.models()
     assert [a["model"] for a in service.asked] == [first, second, second]
+
+
+def test_a_slow_model_is_skipped_next_time(service):
+    fine = {"role": "assistant", "content": "ok"}
+    service.replies = [("slow", None), (200, fine), (200, fine)]
+    cloud_model.chat([{"role": "user", "content": "hello"}])
+    cloud_model.chat([{"role": "user", "content": "hello"}])
+    first, second, _ = cloud_model.models()
+    assert [a["model"] for a in service.asked] == [first, second, second]
+
+
+def test_signs_of_life_do_not_make_us_wait_for_ever(monkeypatch):
+    """A real little web server that sends a space every 0.05 s, like a model that thinks for a long time."""
+
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200)
+            self.end_headers()
+            try:
+                for _ in range(100):  # 5 seconds
+                    self.wfile.write(b" ")
+                    time.sleep(0.05)
+            except OSError:  # we hung up, as we should
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(cloud_model, "LONGEST_WAIT", 0.5)
+    start = time.monotonic()
+    with pytest.raises(httpx.ReadTimeout):
+        cloud_model.send(f"http://127.0.0.1:{server.server_port}/", {}, "test-key")
+    assert time.monotonic() - start < 2
+    server.shutdown()
 
 
 def test_all_models_used_up(service):
