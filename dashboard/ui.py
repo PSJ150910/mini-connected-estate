@@ -65,8 +65,10 @@ def moment():
 
 
 def refresh_every():
-    """Live pages ask again every 3 seconds. A recorded moment never changes, so no refresh."""
-    return 3 if moment() is None else None
+    """Live pages ask again every few seconds. A recorded moment never changes, so no refresh."""
+    if moment() is not None:
+        return None
+    return 5 if st.session_state.get("public_demo") else 3
 
 
 def alerts_every():
@@ -80,6 +82,11 @@ def rooms_now():
     if answer["source"] == "live":
         newest = max((r["timestamp"] for r in answer["rooms"] if r["timestamp"]), default=None)
         return answer, f"🟢 **Live**, updating by itself. Sensor clock: {when(newest)}"
+    if answer["source"] == "simulated":
+        return answer, (
+            f"🟢 **Live simulation**: a recorded school week, played fast (1 second = 3 minutes). "
+            f"Sensor clock: {when(answer['at'])}"
+        )
     if moment() is None:
         return answer, (
             f"⚪ **The live stream is not running**, so this is the last recorded moment: {when(answer['at'])}"

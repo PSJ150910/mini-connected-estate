@@ -59,7 +59,7 @@ The dashboard never opens the database itself. It asks the API for everything, s
 
 ## What I checked
 
-- 121 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
+- 126 unit tests, plus an automatic check of each module's goals, run on every push to GitHub.
 - The name matching is marked against an answer key ([Module 2 journal](docs/journal-module-2.md)).
 - The AI chat passed an exam of 17 questions with known answers, trick questions included ([Module 9 journal](docs/journal-module-9.md)). That was the local model. The cloud models of the public website have not taken the exam. The exam was also used to fix mistakes, so new questions may score lower.
 

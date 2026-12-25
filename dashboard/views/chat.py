@@ -75,8 +75,9 @@ def answer(question):
     history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][-7:-1]]
     if not (DEMO and CLOUD):
         return ask_the_model(question, history)
-    # "And AHU-03?" depends on what was said before, so only a first question can be remembered
-    known = None if history else fair_use().remembered(question, ui.moment())
+    # "And AHU-03?" depends on what was said before, and live readings change, so those are never remembered
+    can_repeat = not history and ui.moment() is not None
+    known = fair_use().remembered(question, ui.moment()) if can_repeat else None
     if known:
         st.session_state["chat"].append({"role": "assistant", "content": known["answer"], **known})
         return None, None
@@ -87,7 +88,7 @@ def answer(question):
         fair_use().give_back()
         return problem, command
     st.session_state["asked"] = st.session_state.get("asked", 0) + 1
-    if not history:
+    if can_repeat:
         fair_use().remember(question, ui.moment(), st.session_state["chat"][-1])
     return None, None
 

@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlmodel import Session, create_engine, desc, func, select
 
 import compliance
+import demo_clock
 import handover
 import handover_report
 from models import (
@@ -540,11 +541,16 @@ def latest_value(session, sensor_id, at, live):
 
 
 def choose_moment(session, at):
-    """No `at` = live if the stream is running, otherwise the last recorded moment."""
-    live = at is None and is_live(session)
-    if at is None and not live:
-        at = session.exec(select(func.max(Reading.timestamp))).one()
-    return (as_utc(at) if at else None), live
+    """Returns (moment, source). No `at` = live if the stream is running, otherwise the last recorded moment.
+    The public website has no stream. It replays a school week instead, and calls it "simulated"."""
+    if at is not None:
+        return as_utc(at), "recorded"
+    if is_live(session):
+        return None, "live"
+    if PUBLIC_DEMO:
+        return demo_clock.moment(datetime.now(UTC)), "simulated"
+    last = session.exec(select(func.max(Reading.timestamp))).one()
+    return (as_utc(last) if last else None), "recorded"
 
 
 @app.get("/twin/status")
@@ -563,7 +569,7 @@ def twin_status(session: SessionDep):
 def twin_rooms(session: SessionDep, at: datetime | None = None):
     """Every room with its temperature, CO2 and people at one moment (default: now).
     This is what colours the 3D model."""
-    at, live = choose_moment(session, at)
+    at, source = choose_moment(session, at)
     sensors = {}
     for s in session.exec(select(Sensor).where(Sensor.room_id.is_not(None))):
         sensors.setdefault(s.room_id, {})[s.measure] = s.id
@@ -573,12 +579,12 @@ def twin_rooms(session: SessionDep, at: datetime | None = None):
         mine = sensors.get(room.id, {})
         entry["has_sensors"] = bool(mine)
         for field, measure in (("temperature", "ZoneTemp"), ("co2", "CO2"), ("people", "Occ")):
-            reading = latest_value(session, mine[measure], at, live) if measure in mine else None
+            reading = latest_value(session, mine[measure], at, source == "live") if measure in mine else None
             entry[field] = reading.value if reading else None
             if reading:
                 entry["timestamp"] = as_utc(reading.timestamp)
         result.append(entry)
-    return {"source": "live" if live else "recorded", "at": at, "rooms": result}
+    return {"source": source, "at": at, "rooms": result}
 
 
 @app.get("/twin/rooms/{room_id}/trend")
@@ -586,10 +592,10 @@ def twin_room_trend(room_id: str, session: SessionDep, at: datetime | None = Non
     """The last hours of every measure in one room, up to one moment (default: now)."""
     if session.get(Room, room_id) is None:
         raise HTTPException(status_code=404, detail=f"No room called {room_id}")
-    at, live = choose_moment(session, at)
+    at, source = choose_moment(session, at)
     trend = {}
     for sensor in session.exec(select(Sensor).where(Sensor.room_id == room_id)):
-        if live:  # the replay may have been restarted: keep the newest value for each time
+        if source == "live":  # the replay may have been restarted: keep the newest value for each time
             since = datetime.now(UTC) - timedelta(minutes=10)
             query = (
                 select(LiveReading.timestamp, LiveReading.value)
@@ -604,7 +610,7 @@ def twin_room_trend(room_id: str, session: SessionDep, at: datetime | None = Non
             )
         points = {as_utc(t): v for t, v in session.exec(query)}
         trend[sensor.measure] = [{"timestamp": t, "value": points[t]} for t in sorted(points)]
-    return {"source": "live" if live else "recorded", "at": at, "trend": trend}
+    return {"source": source, "at": at, "trend": trend}
 
 
 @app.get("/rooms/{room_id}/work-orders")
