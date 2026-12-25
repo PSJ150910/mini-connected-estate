@@ -52,7 +52,7 @@ def show_context(alert_id):
     ui.show_documents(context["manuals"])
 
 
-@st.fragment(run_every=3)
+@st.fragment(run_every=ui.alerts_every())
 def feed():
     alerts = get_now("/alerts", limit=200)
     if not alerts:
@@ -80,7 +80,7 @@ def feed():
                 why, close, _ = st.columns([2, 2, 3])
                 if why.button("Why?", key=f"why{alert['id']}", width="stretch"):
                     st.session_state["open_alert"] = open_id = alert["id"]
-                if close.button("Close", key=f"close{alert['id']}", width="stretch"):
+                if not st.session_state.get("public_demo") and close.button("Close", key=f"close{alert['id']}", width="stretch"):
                     close_dialog(alert)
     with right, st.container(border=True):
         show_context(open_id if any(a["id"] == open_id for a in alerts) else alerts[0]["id"])

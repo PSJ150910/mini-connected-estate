@@ -1,26 +1,84 @@
-# Docker Compose: describes the "containers" (mini computers) our project needs.
-# Start with:  docker compose up -d      Stop with:  docker compose down
-# Start only one:  docker compose up -d mqtt
+# THE WHOLE SYSTEM WITH ONE COMMAND (Module 10)
+#   Start:             docker compose up --build -d     then open http://localhost:8501
+#   Is it healthy?     docker compose ps
+#   Read the logs:     docker compose logs -f api
+#   Stop:              docker compose down
+#   Stop and forget the live readings and closed alerts:  docker compose down -v
+
+x-twin: &twin   # the parts that all our own containers have in common
+  image: mini-connected-estate
+  pull_policy: never   # do not look for this image on the internet: the "api" part below builds it
+  volumes:
+    - twin-store:/app/store   # the database file, shared by the API and the live stream
+
 services:
-  db:
-    image: timescale/timescaledb:latest-pg17   # PostgreSQL 17 + TimescaleDB, ready-made
-    container_name: twin-db
-    environment:
-      POSTGRES_USER: twin
-      POSTGRES_PASSWORD: twin_local_only   # fine on your laptop, never use on a real server
-      POSTGRES_DB: twin
+  api:   # the back end
+    <<: *twin
+    build: .   # follow the recipe in Dockerfile
+    pull_policy: build
     ports:
-      - "5432:5432"   # laptop port : container port
-    volumes:
-      - twin-data:/var/lib/postgresql/data   # keeps the data when the container stops
+      - "127.0.0.1:8000:8000"   # laptop port : container port. 127.0.0.1 = only this laptop can open it
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  dashboard:   # the front end
+    <<: *twin
+    command: streamlit run dashboard/app.py --server.address=0.0.0.0
+    environment:
+      API_URL: http://api:8000                 # containers find each other by service name
+      PUBLIC_API_URL: http://localhost:8000    # the address your browser uses to open the PDFs
+      OLLAMA_HOST: http://host.docker.internal:11434   # the AI model runs outside Docker, on the laptop itself
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
 
   mqtt:   # Module 5: the MQTT "post office" that sensors publish to
     image: eclipse-mosquitto:2
     container_name: twin-mqtt
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
+  listener:   # Module 5: stores live readings and raises alerts
+    <<: *twin
+    command: python src/live_subscriber.py --broker mqtt
+    restart: on-failure   # tries again if the post office is not open yet
+    depends_on:
+      api:
+        condition: service_healthy
+      mqtt:
+        condition: service_started
+
+  sensors:   # Module 5: plays 3 school days as if they happen now (about 10 minutes), then stops
+    <<: *twin
+    command: python src/live_publisher.py --broker mqtt
+    restart: on-failure
+    depends_on:
+      listener:
+        condition: service_started
+
+  # Optional (Module 2): PostgreSQL + TimescaleDB. Only starts when you ask for it:  docker compose up -d db
+  db:
+    image: timescale/timescaledb:latest-pg17
+    container_name: twin-db
+    profiles: [postgres]
+    environment:
+      POSTGRES_USER: twin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-twin_local_only}   # comes from the file .env, if you made one
+      POSTGRES_DB: twin
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - twin-data:/var/lib/postgresql/data   # keeps the data when the container stops
+
 volumes:
+  twin-store:
   twin-data:

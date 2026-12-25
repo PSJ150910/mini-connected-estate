@@ -11,9 +11,12 @@ from datetime import date, time
 
 import streamlit as st
 import ui
-from api_client import get_now
+from api_client import get_now, wait_for_api
 
 st.set_page_config(page_title="Greenfield Academy twin", page_icon="🏫", layout="wide")
+
+# The public website (Module 10) has no live stream, and visitors cannot change anything
+st.session_state["public_demo"] = demo = wait_for_api()["public_demo"]
 
 page = st.navigation(
     [
@@ -40,9 +43,9 @@ st.session_state.setdefault("replay_time", time(11, 0))
 with st.sidebar:
     st.radio(
         "Show me",
-        ["Recorded", "Live"],
+        ["Recorded"] if demo else ["Recorded", "Live"],
         key="time_mode",
-        captions=["Pick a day from the sensor history", "Needs the live stream (Module 5)"],
+        captions=["Pick a day from the sensor history", "Needs the live stream (Module 5)"][: 1 if demo else 2],
     )
     if st.session_state["time_mode"] == "Recorded":
         status = get_now("/twin/status")
@@ -56,9 +59,9 @@ with st.sidebar:
         st.slider("Time (UTC)", time(0, 0), time(23, 45), key="replay_time")
 
 
-@st.fragment(run_every=3)
+@st.fragment(run_every=ui.alerts_every())
 def alert_watch():
-    """Runs by itself every 3 seconds on every page: pops up a message when an alert arrives."""
+    """Runs by itself every few seconds on every page: pops up a message when an alert arrives."""
     alerts = get_now("/alerts", limit=200)
     newest = max((a["id"] for a in alerts), default=0)
     seen = st.session_state.setdefault("newest_alert_seen", newest)
@@ -72,5 +75,10 @@ def alert_watch():
 with st.sidebar:
     st.divider()
     alert_watch()
+    if demo:
+        st.caption(
+            "Public demo of a made-up school. "
+            "[Code on GitHub](https://github.com/PSJ150910/mini-connected-estate)"
+        )
 
 page.run()

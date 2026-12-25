@@ -1,5 +1,10 @@
-"""Ask the building: questions in plain English, answered from our own data, with sources (Module 9)."""
+"""Ask the building: questions in plain English, answered from our own data, with sources (Module 9).
 
+On your laptop a local AI model answers. The free website has no graphics card for one, so there
+visitors choose from questions whose answers were saved earlier (src/save_answers.py, Module 10).
+"""
+
+import json
 import sys
 from pathlib import Path
 
@@ -9,8 +14,11 @@ import streamlit as st
 import ui
 from api_client import document_url
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from ask import MODEL, ask
+DEMO = st.session_state.get("public_demo", False)
+SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
+if not DEMO:  # these need a lot of memory, which free hosting does not have
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    from ask import MODEL, ask
 
 EXAMPLES = [
     "Which assets need attention?",
@@ -79,7 +87,31 @@ def answer(question):
     return None, None
 
 
+def saved_chat():
+    """The public website: real answers from the AI model, saved in a file earlier."""
+    saved = json.loads(SAVED.read_text(encoding="utf-8"))
+    st.info(
+        f"This free website has no graphics card for an AI model. These are real answers, saved on "
+        f"{ui.when(saved['saved_on'], clock=False)} from the free model {saved['model']}, so dates and "
+        "counts are as of that day. To ask your own questions, run the project on your computer."
+    )
+    st.write("Choose a question:")
+    for number, (column, item) in enumerate(zip(st.columns(2) * 3, saved["answers"], strict=True)):
+        if column.button(item["question"], width="stretch"):
+            st.session_state["saved_choice"] = number
+    if "saved_choice" in st.session_state:
+        item = saved["answers"][st.session_state["saved_choice"]]
+        with st.chat_message("user"):
+            st.markdown(item["question"])
+        with st.chat_message("assistant"):
+            st.markdown(item["content"])
+            show_sources(item)
+
+
 st.title("Ask the building")
+if DEMO:
+    saved_chat()
+    st.stop()
 st.caption(
     f"A free AI model ({MODEL}) that runs on this computer. It looks up every fact in our own data. "
     "It can only read, never change anything."

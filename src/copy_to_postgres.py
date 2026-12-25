@@ -4,10 +4,11 @@ SQLite = one file, great for learning on your laptop.
 PostgreSQL = a real database SERVER: many users and programs at once, used by companies.
 TimescaleDB = an add-on that makes PostgreSQL very fast for time series (our readings).
 
-Start the database first:  docker compose up -d
+Start the database first:  docker compose up -d db
 Run with:                  uv run python src/copy_to_postgres.py
 """
 
+import os
 import sqlite3
 import time
 
@@ -17,7 +18,9 @@ from sqlmodel import SQLModel, create_engine
 
 import models  # noqa: F401  (loading it tells SQLModel about our 10 tables)
 
-POSTGRES_URL = "postgresql+pg8000://twin:twin_local_only@localhost:5432/twin"
+# The same password as docker-compose.yml. If you set your own in .env:  uv run --env-file .env python src/copy_to_postgres.py
+PASSWORD = os.environ.get("POSTGRES_PASSWORD", "twin_local_only")
+POSTGRES_URL = f"postgresql+pg8000://twin:{PASSWORD}@localhost:5432/twin"
 postgres = create_engine(POSTGRES_URL)
 sqlite = sqlite3.connect("data/twin.db")
 

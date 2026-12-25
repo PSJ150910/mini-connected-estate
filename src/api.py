@@ -40,6 +40,8 @@ from root_cause import build_context
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///data/twin.db")
 engine = create_engine(DATABASE_URL)
+# Module 10: on the public website (render.yaml sets this) visitors can read everything but change nothing
+PUBLIC_DEMO = os.environ.get("PUBLIC_DEMO") == "1"
 
 app = FastAPI(
     title="Mini Connected Estate API",
@@ -228,6 +230,12 @@ def audit_log(
     return rows(session, query, table=table, record_id=record_id, limit=limit)
 
 
+@app.get("/health")
+def health(session: SessionDep):
+    """Is the API awake, and can it reach its database? Docker, Render and our daily check ask this (Module 10)."""
+    return {"status": "ok", "rooms": session.exec(select(func.count()).select_from(Room)).one(), "public_demo": PUBLIC_DEMO}
+
+
 @app.get("/", include_in_schema=False)
 def home():
     """Opening the main address sends you to the /docs page."""
@@ -332,6 +340,8 @@ def get_alert_context(alert_id: int, session: SessionDep):
 @app.post("/alerts/{alert_id}/close")
 def close_alert(alert_id: int, session: SessionDep, note: str = ""):
     """Mark an alert as dealt with (a person decides, not the computer)."""
+    if PUBLIC_DEMO:
+        raise HTTPException(status_code=403, detail="This is a public demo: you can look, but not change anything.")
     alert = alert_or_404(session, alert_id)
     alert.status = "closed"
     if note:
@@ -447,7 +457,7 @@ def get_certificate_history(entity_id: str, session: SessionDep):
 # ---------------------------------------------------------------
 # MODULE 7: BIM-to-FM handover validator
 # ---------------------------------------------------------------
-MAX_IFC_BYTES = 100 * 1024 * 1024  # 100 MB is plenty for one building model
+MAX_IFC_MB = 5 if PUBLIC_DEMO else 100  # plenty for one building model; free hosting has little memory
 
 
 @app.get("/handover/requirements")
@@ -462,9 +472,9 @@ def validate_handover(file: UploadFile, report: Literal["json", "html", "pdf"] =
     report=json (default) for programs, html or pdf for people."""
     if not (file.filename or "").lower().endswith(".ifc"):
         raise HTTPException(status_code=400, detail="Please upload an .ifc file")
-    content = file.file.read()
-    if len(content) > MAX_IFC_BYTES:
-        raise HTTPException(status_code=413, detail="IFC file is larger than 100 MB")
+    content = file.file.read(MAX_IFC_MB * 1024 * 1024 + 1)  # never read more than we accept
+    if len(content) > MAX_IFC_MB * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"IFC file is larger than {MAX_IFC_MB} MB")
 
     with tempfile.TemporaryDirectory() as folder:
         ifc_path = Path(folder) / Path(file.filename).name

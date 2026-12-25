@@ -1,0 +1,111 @@
+{
+  "saved_on": "2026-12-25",
+  "model": "qwen3.5:4b",
+  "answers": [
+    {
+      "question": "Which assets need attention?",
+      "content": "There are three serious alerts, thirteen overdue or missing safety checks, and seventeen urgent unfinished jobs. The most critical items include missing emergency lighting tests in all blocks, overdue gas and fire alarm checks, and several open repair jobs like a boiler with a pilot light out and false alarms on the fire system.",
+      "steps": [
+        "what_needs_attention"
+      ],
+      "sources": [
+        {
+          "label": "Compliance register (Module 6)",
+          "path": "/compliance"
+        },
+        {
+          "label": "Early warning alerts (Module 5)",
+          "path": "/alerts"
+        },
+        {
+          "label": "CAFM work orders",
+          "path": "/work-orders"
+        }
+      ]
+    },
+    {
+      "question": "When was AHU-02 last serviced?",
+      "content": "AHU-02 was last serviced on 14 August 2026 for a belt slipping issue. There is also an open job regarding a stuck damper.",
+      "steps": [
+        "repair_history"
+      ],
+      "sources": [
+        {
+          "label": "Repair job WO-26263 (CAFM work orders)",
+          "path": "/assets/AHU-02/work-orders"
+        },
+        {
+          "label": "Repair job WO-26097 (CAFM work orders)",
+          "path": "/assets/AHU-02/work-orders"
+        }
+      ]
+    },
+    {
+      "question": "Why is the Library too hot?",
+      "content": "The Library (B2-202) is probably too hot because a radiator valve or radiator is stuck open. This has been causing the room to be about 5°C warmer than usual for over 500 hours, including at night when heating should be off. The gas boiler is likely working correctly since it heats the whole building.",
+      "steps": [
+        "explain_alert"
+      ],
+      "sources": [
+        {
+          "label": "Alert 1 and its root cause check (Module 5)",
+          "path": "/alerts/1/context"
+        },
+        {
+          "label": "Alert 2 and its root cause check (Module 5)",
+          "path": "/alerts/2/context"
+        }
+      ]
+    },
+    {
+      "question": "Which gas safety checks are overdue?",
+      "content": "Two gas safety checks are overdue: BLR-03 and BLR-01. Both were issued in 2025 and are now past their due dates.",
+      "steps": [
+        "safety_certificates"
+      ],
+      "sources": [
+        {
+          "label": "BLR-03 certificate: gas cert admin 2025.pdf",
+          "path": "/documents/gas cert admin 2025.pdf"
+        },
+        {
+          "label": "BLR-01 certificate: Gas Safe - Boiler 1.pdf",
+          "path": "/documents/Gas Safe - Boiler 1.pdf"
+        },
+        {
+          "label": "Compliance register (Module 6)",
+          "path": "/compliance"
+        }
+      ]
+    },
+    {
+      "question": "What make are the boilers?",
+      "content": "The boilers are made by Ideal Evomax.",
+      "steps": [
+        "search_documents"
+      ],
+      "sources": [
+        {
+          "label": "Document: Boiler_manual_Evomax.pdf",
+          "path": "/documents/Boiler_manual_Evomax.pdf"
+        },
+        {
+          "label": "Document: Gas Safe - Boiler 1.pdf",
+          "path": "/documents/Gas Safe - Boiler 1.pdf"
+        },
+        {
+          "label": "Document: gas cert admin 2025.pdf",
+          "path": "/documents/gas cert admin 2025.pdf"
+        }
+      ]
+    },
+    {
+      "question": "When was AHU-99 last serviced?",
+      "content": "AHU-99 was not found. The available air handling units are AHU-01, AHU-02, AHU-03, and AHU-04. Which one would you like to know about?",
+      "steps": [
+        "repair_history"
+      ],
+      "sources": []
+    }
+  ]
+}

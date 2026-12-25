@@ -1,0 +1,22 @@
+# Monitoring: once a day, is the public website still up? GitHub sends you an email if this fails.
+# It needs the public address of the API, once: GitHub > Settings > Secrets and variables > Actions >
+# Variables > New repository variable, name LIVE_API_URL.
+name: Is the website up?
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # 06:17 UTC every day
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: vars.LIVE_API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the API if it is healthy (it may need a minute to wake up)
+        env:
+          LIVE_API_URL: ${{ vars.LIVE_API_URL }}
+        run: curl --fail --silent --show-error --max-time 90 --retry 4 --retry-delay 15 --retry-all-errors "${LIVE_API_URL%/}/health"

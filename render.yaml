@@ -1,0 +1,12 @@
+# Tells Render (free hosting) how to run our API. Render calls this file a "Blueprint".
+services:
+  - type: web
+    name: mini-connected-estate-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass   # publish a new version only after the GitHub tests are green
+    envVars:
+      - key: PUBLIC_DEMO   # visitors can look at everything, but change nothing
+        value: "1"

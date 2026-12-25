@@ -1,0 +1,13 @@
+# Not copied into the container
+.git
+.github
+.venv
+.env
+.claude
+**/__pycache__
+**/node_modules
+data/twin.db
+data/processed
+docs
+notebooks
+reports
