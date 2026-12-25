@@ -16,7 +16,7 @@ from typing import Literal
 
 import httpx
 
-import doc_search
+import cloud_model
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000")
 _client = None
@@ -431,7 +431,13 @@ def search_documents(question: str) -> dict:
     Args:
         question: What to look for, for example "make and model of the boilers".
     """
-    hits = doc_search.search(question)
+    # Loaded only when needed: search by meaning takes a lot of memory. The public website has no Ollama
+    # for it either, so there we search by words.
+    if cloud_model.is_on():
+        from doc_words import search
+    else:
+        from doc_search import search
+    hits = search(question)
     if not hits:
         return not_found("No document talks about this. Say that you do not know.")
     return {

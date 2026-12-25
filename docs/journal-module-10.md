@@ -54,7 +54,7 @@ Until now the project was like a home-cooked meal: wonderful, but only in my kit
 ### 3. What is different on the public website
 
 1. **Visitors can look, but not change anything.** The API refuses to close alerts, and uploads are limited to 5 MB. Render switches this on with `PUBLIC_DEMO=1`.
-2. **The chat shows saved answers.** My AI model needs a graphics card, and free hosting has none. The website offers six questions with the real answers of my model, saved in a file, and says so clearly. On my laptop you can still ask anything.
+2. **The chat borrows an AI model.** My own model needs a graphics card, and free hosting has none. So the website sends the question to [Groq](https://console.groq.com), a company that runs open AI models and has a free plan without a bank card. When the free limit is used up, the page shows six saved answers of my own model instead. See section 9.
 3. **There is no live stream,** only recorded days.
 4. **It waits for a sleeping API.** The first visitor sees "Waking up the free server" and not an error.
 
@@ -121,8 +121,47 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 | The plan's hosting tips are ageing | Free offers change: Hugging Face, a popular choice, now lists Docker Spaces as paid | Checked the limits of Render and Streamlit before building |
 | Would the API fit in Render's 512 MB? | It loads pandas, a BIM library and 119 MB of data | Tested with a container limited to 512 MB. Every page and the handover check worked, at about 400 MB |
 | **The chat gave a wrong date.** Asked for all 10 overdue certificates at once, it said that Block C's fire risk assessment ran out on 1 November 2026. That is Block A's date. Block C's ran out on 10 October 2025 | The small model mixed up two rows. The honesty check of Module 9 only tests that a date exists somewhere in the facts, not that it belongs to that asset | The program now checks that the ID and the date stand together in one fact. If not, the AI sees the right facts and must write its answer again. If it is still wrong, a yellow warning appears. I showed the real model a wrong answer on purpose, and it corrected both dates. The check covers IDs and dates, not every word |
+| The website could not search the PDFs the way my laptop does | Search by meaning needs Ollama, the database and a lot of memory | On the website a small word search does it. For 10 test questions both ways put a right PDF on top, or found nothing when there was nothing |
 | Online, the 3D view first said "Could not read this IFC model" and drew the school seconds later | The internet is slower than my laptop. The page asked for a second drawing while the IFC reader was still downloading | All drawings now wait for the same download. Lesson: test with a slow connection too |
 
 ### 8. New files
 
 `Dockerfile`, `.dockerignore`, `docker-compose.yml` (rewritten), `.env.example`, `render.yaml`, `.github/workflows/ci.yml`, `.github/workflows/uptime.yml`, `src/check_module10.py`, `src/save_answers.py`, `dashboard/saved_answers.json`, `tests/test_public_demo.py`, and a new API address `/health`.
+
+Added later for live answers: `src/cloud_model.py` (talks to Groq), `src/doc_words.py` and `data/doc_pages.json` (word search in the PDFs), `dashboard/fair_use.py` (limits for visitors), `tests/test_cloud_model.py`.
+
+### 9. Live AI answers on the public website
+
+**The idea.** On my laptop the model runs on my own graphics card. The website has none, so it asks a model on somebody else's computer, over the internet. This is called an *API for AI models*, and most companies use AI this way. Everything else is the same: the same 8 read-only tools, the same rules, the same sources and the same honesty check.
+
+**API key.** Groq must know who is asking. A key is a long password for a program. It goes in Streamlit's **Secrets** box and nowhere else. If a key ever lands in the code, on GitHub or in a chat, delete it and make a new one.
+
+**Rate limit.** Free means limited. In December 2026 [Groq's page](https://console.groq.com/docs/rate-limits) lists 10 requests a minute, 100 requests a day and 200,000 tokens a day for each model (a token is about 3/4 of a word). One question needs 2 or 3 requests and about 4,000 tokens. So the website is careful:
+
+| Rule | Why |
+|---|---|
+| Three models in a row: when one is used up, the next one answers | Groq counts the limit for each model |
+| The same first question on the same day is answered from memory | It costs nothing |
+| 10 new answers for each visitor, 80 a day for everybody | One visitor cannot use up everything |
+| Questions of at most 300 letters | Long texts eat tokens |
+| Saved answers when nothing else works | A visitor always sees something |
+
+**Which free service?** I compared three on 25 December 2026:
+
+| Service | Free? | Result |
+|---|---|---|
+| Groq | Yes, no bank card, small daily limit | Chosen |
+| Google Gemini | Yes, but Google may use the questions to improve its products, and does not allow the free plan for visitors from Europe | Not for a public website |
+| Ollama Cloud | No free plan any more, you pay for what you use | Not chosen |
+
+**Privacy.** The question of a visitor goes to an outside company. The page says so, and asks people not to type personal information.
+
+**Switch it on:**
+1. Sign in on https://console.groq.com/keys, click **Create API Key** and copy it. Do not add a bank card, then it can never cost money.
+2. Open https://share.streamlit.io, click the three dots next to the app, then **Settings**, then **Secrets**. Keep the `API_URL` line and add this line under it:
+```
+GROQ_API_KEY = "paste your key here"
+```
+3. Click **Save**, wait a minute, open **Ask the building** and type a question.
+
+To switch it off, delete that line. If free plans change, `CLOUD_URL` and `CLOUD_MODELS` in the same box point the website to another service, without new code.

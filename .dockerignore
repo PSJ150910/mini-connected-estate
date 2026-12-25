@@ -3,6 +3,7 @@
 .github
 .venv
 .env
+.streamlit/secrets.toml
 .claude
 **/__pycache__
 **/node_modules

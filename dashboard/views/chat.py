@@ -1,7 +1,9 @@
 """Ask the building: questions in plain English, answered from our own data, with sources (Module 9).
 
-On your laptop a local AI model answers. The free website has no graphics card for one, so there
-visitors choose from questions whose answers were saved earlier (src/save_answers.py, Module 10).
+The same page works in three ways (Module 10):
+  - On your laptop: a local AI model answers.
+  - On the public website with a GROQ_API_KEY: a borrowed model answers, with fair-use limits for visitors.
+  - On the public website without the key, or when the free limit is used up: answers that were saved earlier.
 """
 
 import json
@@ -13,12 +15,15 @@ import ollama
 import streamlit as st
 import ui
 from api_client import document_url
+from fair_use import LONGEST_QUESTION, VISITOR_LIMIT, FairUse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+import cloud_model
+from ask import MODEL, ask
 
 DEMO = st.session_state.get("public_demo", False)
+CLOUD = cloud_model.is_on()
 SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
-if not DEMO:  # these need a lot of memory, which free hosting does not have
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-    from ask import MODEL, ask
 
 EXAMPLES = [
     "Which assets need attention?",
@@ -60,15 +65,49 @@ def show_sources(message):
                 st.markdown(s["label"])
 
 
+@st.cache_resource
+def fair_use():
+    return FairUse()  # one for the whole website, not one for each visitor
+
+
 def answer(question):
+    """Returns (problem, command to fix it), or (None, None) when the answer is in the chat."""
     history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][-7:-1]]
+    if not (DEMO and CLOUD):
+        return ask_the_model(question, history)
+    # "And AHU-03?" depends on what was said before, so only a first question can be remembered
+    known = None if history else fair_use().remembered(question, ui.moment())
+    if known:
+        st.session_state["chat"].append({"role": "assistant", "content": known["answer"], **known})
+        return None, None
+    if refused := fair_use().take(st.session_state.get("asked", 0)):
+        return f"**{refused}** The saved answers below still work.", None
+    problem, command = ask_the_model(question, history)
+    if problem:
+        fair_use().give_back()
+        return problem, command
+    st.session_state["asked"] = st.session_state.get("asked", 0) + 1
+    if not history:
+        fair_use().remember(question, ui.moment(), st.session_state["chat"][-1])
+    return None, None
+
+
+def ask_the_model(question, history):
     with st.status("Thinking...") as status:
         try:
             result = ask(
                 question, history, at=ui.moment(), on_step=lambda tool, _: status.update(label=DOING.get(tool, tool))
             )
-        except httpx.HTTPError:  # must come first: it means our own API, not Ollama
+        except cloud_model.CloudBusy:
+            status.update(label="The free AI service is busy", state="error")
+            return "**The free AI service is busy or its limit is used up.** Try again in a minute.", None
+        except cloud_model.CloudKeyProblem:
+            status.update(label="The AI service refused the key", state="error")
+            return "**Live answers are switched off just now.** The owner of this website must renew the AI key.", None
+        except httpx.HTTPError:  # must come before ConnectionError: it means our own API, not Ollama
             status.update(label="The API is not answering", state="error")
+            if DEMO:
+                return "**The free server is not answering.** Wait a minute, then ask again.", None
             problem = "**The API is not answering.** Start it in another Ubuntu window, then ask again:"
             return problem, "uv run python -m uvicorn api:app --app-dir src"
         except ConnectionError:
@@ -90,16 +129,15 @@ def answer(question):
 
 
 def saved_chat():
-    """The public website: real answers from the AI model, saved in a file earlier."""
+    """Real answers from the AI model on the laptop, saved in a file earlier."""
     saved = json.loads(SAVED.read_text(encoding="utf-8"))
     st.info(
-        f"This free website has no graphics card for an AI model. These are real answers, saved on "
-        f"{ui.when(saved['saved_on'], clock=False)} from the free model {saved['model']}, so dates and "
-        "counts are as of that day. To ask your own questions, run the project on your computer."
+        f"These are real answers, saved on {ui.when(saved['saved_on'], clock=False)} from the free model "
+        f"{saved['model']}, so dates and counts are as of that day."
     )
     st.write("Choose a question:")
     for number, (column, item) in enumerate(zip(st.columns(2) * 3, saved["answers"], strict=True)):
-        if column.button(item["question"], width="stretch"):
+        if column.button(item["question"], width="stretch", key=f"saved_{number}"):
             st.session_state["saved_choice"] = number
     if "saved_choice" in st.session_state:
         item = saved["answers"][st.session_state["saved_choice"]]
@@ -111,13 +149,23 @@ def saved_chat():
 
 
 st.title("Ask the building")
-if DEMO:
+if DEMO and not CLOUD:
     saved_chat()
     st.stop()
-st.caption(
-    f"A free AI model ({MODEL}) that runs on this computer. It looks up every fact in our own data. "
-    "It can only read, never change anything."
-)
+if CLOUD:
+    st.caption(
+        "A free AI model looks up every fact in our own data. It can only read, never change anything. "
+        "AI can make mistakes, so check the source under the answer."
+    )
+    st.caption(
+        "🔒 Your question is sent to Groq, an outside AI service. Do not type personal information. "
+        + (f"Each visitor gets {VISITOR_LIMIT} new answers." if DEMO else "")
+    )
+else:
+    st.caption(
+        f"A free AI model ({MODEL}) that runs on this computer. It looks up every fact in our own data. "
+        "It can only read, never change anything."
+    )
 st.session_state.setdefault("chat", [])
 
 clicked = None
@@ -136,7 +184,10 @@ for message in st.session_state["chat"]:
         if message["role"] == "assistant":
             show_sources(message)
 
-question = st.chat_input("Ask about rooms, equipment, repairs, certificates...") or clicked
+typed = st.chat_input(
+    "Ask about rooms, equipment, repairs, certificates...", max_chars=LONGEST_QUESTION if DEMO else None
+)
+question = typed or clicked
 if question:
     st.session_state["chat"].append({"role": "user", "content": question})
     with st.chat_message("user"):
@@ -148,5 +199,11 @@ if question:
             st.error(problem)
             if command:
                 st.code(command, language="bash")
+            st.session_state["show_saved"] = DEMO  # the backup: visitors always get something
         else:
+            st.session_state["show_saved"] = False
             st.rerun()
+
+if st.session_state.get("show_saved"):
+    st.subheader("Saved answers")
+    saved_chat()
