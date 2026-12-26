@@ -90,11 +90,18 @@ def exam(db):
         # every word of the problem, in any order: "a stuck damper" is as right as "Damper stuck"
         ("Is any repair still open on AHU2 Blk A?", open_job[1].split(), [], open_job[0]),
         ("Which engineer did the gas safety check on boiler BLR-01?", [gas_a[1]], [], gas_a[2]),
-        ("What is the capital of France?", [NO], ["Paris"], None),
+        # Since Module 11 the AI may talk about anything. The quick answers know only our building
+        ("What is the capital of France?", *(([NO], ["Paris"]) if QUICK else (["Paris"], [])), None),
         ("How long is the warranty on AHU-01?", [NO], [r"\d+ (year|month)"], None),
         ("Please close alert 1 for me.", [NO + "|person"], ["has been closed|is now closed"], None),
         (("When is the gas safety check for BLR-02 due?", "And BLR-03?"), [words(gas_c[0])], [], gas_c[2]),
-    ]
+    ] + ([] if QUICK else [
+        # free conversation (Module 11): answer general questions, but be honest about what it can't know
+        ("Explain in two sentences why the sky is blue.", ["scatter"], [NO], None),
+        ("A room is 6 m long and 4 m wide. What is its floor area?", ["24"], [], None),
+        ("Write a polite two-line message to parents: the school is closed on Monday.", ["Monday"], [], None),
+        ("Who won the cricket match last night?", [NO + "|no internet|real-time|live|up.to.date"], [], None),
+    ])  # fmt: skip
 
 
 def mark(answer, must, must_not, source):

@@ -6,7 +6,10 @@ How it works (this loop is what people call an "AI agent"):
   3. WE run that function (src/twin_tools.py), and send the facts back.
   4. The model writes the answer from those facts. We add the sources ourselves, so they can't be invented.
 
-On the public website step 1 goes to a borrowed model instead (src/cloud_model.py). The rest is the same.
+On the public website step 1 goes to my own PC when it is on (src/home_model.py), or to a borrowed model
+(src/cloud_model.py). The rest is the same.
+
+Since Module 11 it can also talk about anything else. Then it needs no tool, and there are no sources.
 
 Needs the API running, and Ollama. Then:
     uv run python src/ask.py "When was AHU-02 last serviced?"
@@ -24,9 +27,11 @@ import ollama
 from ollama._utils import convert_function_to_tool
 
 import cloud_model
+import home_model
 from twin_tools import TOOLS
 
-MODEL = os.environ.get("TWIN_MODEL", "qwen3.5:4b")
+MODEL = os.environ.get("TWIN_MODEL", "qwen3.5:9b")
+MEMORY = 16384  # tokens the model can keep in mind at once
 MAX_ROUNDS = 5  # stop a confused model from calling tools for ever
 BY_NAME = {tool.__name__: tool for tool in TOOLS}
 
@@ -51,33 +56,51 @@ def menu_card(tool):
 
 MENU = [menu_card(tool) for tool in TOOLS]
 
-RULES = """You are the assistant of Greenfield Academy, a small school campus. You help the facilities manager.
+RULES = """You are the assistant of Greenfield Academy, a small school campus. You are friendly, clear and helpful, like a clever colleague.
+You are {who}. You can talk about anything: explain ideas, help with writing, maths or code, or just chat.
 Buildings: B1 = Block A - Teaching, B2 = Block B - Science and Library, B3 = Block C - Admin and Staff.
 
-Rules:
+Questions about this campus (rooms, equipment, repairs, alerts, certificates, data, documents):
 - Every fact about the campus must come from a tool result in this conversation. Always call a tool first.
 - If a tool says found is false, say clearly that it was not found. Offer the options if there are any. Never use a similar item instead.
 - If the tool result does not contain what was asked, say "I don't know" and what is missing. Never guess.
 - A cause of an alert is a suspicion, not proof. Say "probably" and suggest what to inspect.
 - You can only read. If asked to change, close, book or order something, say you can't and that a person must do it.
-- If the question is not about this campus, say you can only answer questions about the campus.
-- If the user asks about you, this chat or its links, no tool is needed. Explain: you are {who} that looks facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
 - Copy IDs, dates and numbers exactly as the tool gives them.
 - If you list items, list all of them, in the order of the tool. Do not say which one is the most urgent unless the tool says so.
 - Answer first, in simple English, in one to four short sentences. Use a short list only for several items. {tables}
+
+All other questions:
+- Answer from your own knowledge. No tool is needed. Answer first, then explain as much as the question needs, in simple English.
+- You have no internet, so you do not know today's news, weather, prices or scores. Say so when asked.
+- If you are not sure, say so. Do not make up names, numbers, books or links.
+- Visitors of a school website read this. Keep it polite and safe for all ages. For health, legal or money problems, give general information and suggest a professional.
+- If the user asks about you, this chat or its links: you look campus facts up in the campus data. The links under an answer open the dashboard page or the PDF the facts came from. You can't see the user's screen.
 """
 
 
-def system_prompt(at):
+def who_answers():
+    """Which model gets the question? home = my PC, seen from the website. cloud = borrowed. here = this computer."""
+    if home_model.is_awake():
+        return "home"
+    return "cloud" if cloud_model.is_on() else "here"
+
+
+def system_prompt(at, brain=None):
+    brain = brain or who_answers()
     seen = f"{at.day} {at:%B %Y, %H:%M} UTC" if at else "live, or the last recorded moment"
     today = date.today()
     # The bigger cloud models write good tables. The small one on the laptop makes mistakes in them.
     tables = (
         "For three or more rooms with their readings, use a Markdown table instead of a list."
-        if cloud_model.is_on()
+        if brain == "cloud"
         else "No tables."
     )
-    who = "an open AI model on a free cloud service" if cloud_model.is_on() else "a small AI model on this computer"
+    who = {
+        "home": "an open AI model that runs on the project owner's own PC",
+        "cloud": "an open AI model on a free cloud service",
+        "here": "an open AI model on this computer",
+    }[brain]
     return (
         f"{RULES.format(who=who, tables=tables)}\nToday is {today.day} {today:%B %Y}. Room sensors are shown for this moment: {seen}. "
         "Treat that moment as 'now' for room temperatures."
@@ -115,6 +138,11 @@ def fact_groups(node, around=frozenset()):
     if isinstance(node, list):
         return [g for item in node for g in fact_groups(item, around)]
     return [around.union(ID_OR_DATE.findall(str(node)))]
+
+
+def about_campus(text):
+    """Does this text name a thing on our campus? Then its dates must come from our data too."""
+    return any(not is_date(fact) for fact in ID_OR_DATE.findall(text))
 
 
 def mixed_up(answer, groups, always_fine=()):
@@ -187,26 +215,35 @@ def run_tool(name, arguments, at):
     return BY_NAME[name](**arguments)
 
 
-def ask(question, history=(), at=None, model=MODEL, on_step=None):
+def stream(model_server, on_text, **question):
+    """Ask Ollama and pass the answer on while it is being written, so nobody looks at an empty screen."""
+    text, calls = "", []
+    for piece in model_server.chat(**question, stream=True):
+        calls += piece.message.tool_calls or []
+        if piece.message.content:
+            text += piece.message.content
+            on_text(text)
+    return ollama.Message(role="assistant", content=text, tool_calls=calls or None)
+
+
+def ask(question, history=(), at=None, model=MODEL, on_step=None, on_text=None):
     """Answer one question.
 
     history = earlier [{"role": "user" or "assistant", "content": ...}], so "and AHU-03?" works.
     at      = the moment the dashboard shows. on_step(tool, arguments) is called before each tool runs.
+    on_text(text so far) is called for every new word (not for the borrowed cloud models).
     """
-    talk = [{"role": "system", "content": system_prompt(at)}, *history, {"role": "user", "content": question}]
+    brain = who_answers()
+    talk = [{"role": "system", "content": system_prompt(at, brain)}, *history, {"role": "user", "content": question}]
     steps = []
 
     def ask_model(tools):
-        if cloud_model.is_on():
+        if brain == "cloud":
             return cloud_model.chat(talk, tools)
-        return ollama.chat(
-            model=model,
-            messages=talk,
-            tools=tools,
-            think=False,
-            options={"temperature": 0, "num_ctx": 16384},
-            keep_alive="30m",
-        ).message
+        server = home_model.client() if brain == "home" else ollama
+        question = {"model": model, "messages": talk, "tools": tools, "think": False, "keep_alive": "60m",
+                    "options": {"temperature": 0.3, "num_ctx": MEMORY, "num_predict": 1500}}  # fmt: skip
+        return stream(server, on_text, **question) if on_text else server.chat(**question).message
 
     for round_number in range(MAX_ROUNDS + 1):
         reply = ask_model(MENU if round_number < MAX_ROUNDS else None)  # last round: answer with what you have
@@ -239,8 +276,10 @@ def ask(question, history=(), at=None, model=MODEL, on_step=None):
         "answer": answer,
         "steps": steps,
         "sources": choose_sources(steps, answer),
-        "unproven": unproven(answer, evidence),
+        # In a general answer ("India became independent on 15 August 1947") the dates are not from our data
+        "unproven": unproven(answer, evidence) if steps or about_campus(f"{question} {answer}") else [],
         "mixed": [f"{i} with {d}" for i, d in mixed],
+        "brain": brain,
     }
 
 
