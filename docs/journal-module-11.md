@@ -130,7 +130,7 @@ Now the AI comes online when I switch on my PC and sign in. It goes offline when
 | Check | Result |
 |---|---|
 | `uv run python -m pytest tests/test_home_ai.py`: the lock, the queue, plan B, the voice text | 32 of 32 pass |
-| `uv run python src/check_module9.py`: the exam, now with 4 general questions | Running now, the result comes here |
+| `uv run python src/check_module9.py`: the exam, now with 4 general questions | 21 of 21 right, in two parts. Tested on a computer without a graphics card, so each answer took 20 to 100 seconds there |
 | Typing, dictating, talking, and "PC off", in an automatic browser | All four worked. The browser used a pretend microphone, so a real voice still needs a test |
 | Speed on my graphics card | (we fill this in) |
 
