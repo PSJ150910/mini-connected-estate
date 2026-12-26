@@ -29,7 +29,9 @@ FOOTER = "Sample document generated for"
 
 def embed(texts, task):
     """nomic-embed-text wants to know if a text is a document or a question."""
-    return ollama.embed(model=EMBED_MODEL, input=[f"{task}: {t}" for t in texts])["embeddings"]
+    texts = [f"{task}: {t}" for t in texts]
+    # num_gpu 0 = on the processor. The graphics card is full with the chat model (Module 11)
+    return ollama.embed(model=EMBED_MODEL, input=texts, options={"num_gpu": 0})["embeddings"]
 
 
 def read_documents():

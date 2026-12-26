@@ -19,6 +19,7 @@ from typing import Literal
 import httpx
 
 import cloud_model
+import home_model
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000")
 _client = None
@@ -453,7 +454,7 @@ def search_documents(question: str) -> dict:
     """
     # Loaded only when needed: search by meaning takes a lot of memory. The public website has no Ollama
     # for it either, so there we search by words.
-    if cloud_model.is_on():
+    if cloud_model.is_on() or home_model.is_set():
         from doc_words import search
     else:
         from doc_search import search

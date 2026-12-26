@@ -1,0 +1,147 @@
+# Learning journal
+
+## Module 11: My own AI, that talks
+
+**Date:** 26 Dec 2026
+**Goal:** a chat that talks freely like a real AI assistant, runs on my own PC, and can listen and speak.
+
+**Result:** (we fill this in when it runs on the real website)
+
+---
+
+### 1. The story of this module
+
+Until now the chat was like a helpful **signboard**: fast and correct, but it only knows what is written on it. Now we hire a real **receptionist**. The receptionist lives in my house (my PC, because the graphics card is there), and the school is somewhere else (the website, on free servers).
+
+So we need three things:
+1. The receptionist: an open AI model on my PC.
+2. A phone line between the school and my house: a *tunnel*.
+3. A door with a lock, so strangers cannot walk into my house: a small *gateway* program with a secret key.
+
+And when I am not at home (PC off), the signboard still works.
+
+```
+visitor --> website (Streamlit) --> Tailscale Funnel --> home_ai.py --> Ollama --> graphics card
+                  |                   the phone line       the door       the receptionist
+                  |
+                  +--> PC off? --> quick answers without AI (Module 10)
+```
+
+### 2. Which model? The research
+
+I wanted an open model that is as good as Claude Opus 5.6. On 26 December 2026 there is none:
+
+| Model | Score* | Memory it needs | On my PC? |
+|---|---|---|---|
+| Claude Opus 5.6 (not open) | 65 | Cannot be downloaded | No |
+| Kimi K3.1 Pro, the best open model | 43 | About 1,560 GB | No |
+| Qwen4 35B | 24 | 21 to 25 GB when squeezed | Too tight |
+| MiMo-V2.6 9B | not found | 6.6 GB | Yes. About equal to Qwen3.5 9B in one small test |
+| Gemma 4 12B | not found | 7.2 to 7.6 GB | Almost no room left for the conversation |
+| **Qwen3.5 9B** | not found | 6.6 GB | **Yes, chosen** |
+
+*[Artificial Analysis Intelligence Index](https://artificialanalysis.ai/models). Other sources: [open models](https://www.morphllm.com/best-open-source-llm), [Qwen 4](https://www.betterclaw.io/blog/qwen-4-vs-qwen-3-8), [models for 8 GB](https://www.betterclaw.io/blog/best-local-llm-8gb-vram), [MiMo against Qwen](https://digialps.com/mimo-v2-6-9b-vs-qwen3-5-9b-8gb-gpu-tested/).
+
+**Lesson: memory decides, not wishes.** A model is only fast when it fits completely in the memory of the graphics card (VRAM). Mine has 8 GB. The best open models need about 200 graphics cards like mine.
+
+**Did I build my own LLM?** Honest answer: no, and no small team does it from zero, because that needs huge amounts of text and thousands of expensive graphics cards. I run an open model on my own hardware and built the assistant around it: the tools, the rules, the checks, the door and the voice. That is what most companies do too.
+
+### 3. Concepts I learned
+
+**Parameters and quantization.** "9B" means 9 billion numbers inside the model. Normally each takes 2 bytes, which is 18 GB. *Quantization* rounds them to about 4 bits, so 18 GB becomes about 5.6 GB. It is like saving a photo as JPEG: much smaller, and nearly as good.
+
+**Context window.** How much the model can keep in mind at once: our rules, the tool results and the conversation. We use 16,384 *tokens* (a token is about 3/4 of a word). More would not fit on the card.
+
+**Tunnel.** My PC at home has no public address, and opening a port in the router is risky. A tunnel turns it around: my PC calls out to Tailscale and keeps the line open. Tailscale gives it a public https address, and visitors reach my PC through that line. Tailscale says it cannot read what goes through it.
+
+**Gateway.** Ollama has no password. If I put it on the internet, anybody could use my graphics card or delete my models. So `src/home_ai.py` stands in front of it:
+
+| Danger | What the door does |
+|---|---|
+| A stranger finds the address | Without the secret key it says 401, "wrong key" |
+| Somebody tries other commands, such as delete | Only *chat* exists. Everything else is 404 |
+| Somebody asks for another model or giant settings | The door always fills in its own |
+| Very long texts to block the card | Refused above 200,000 letters |
+| A hundred people at once | One answer at a time and 8 people in the queue. The next one gets the quick answers |
+
+**Streaming.** The model writes word by word. We show every word at once, like somebody typing. The answer is not finished sooner, but the waiting feels much shorter.
+
+**Fallback.** Plan B, chosen by the program itself. Every 30 seconds at most, the website asks the PC "are you awake?". No answer within 4 seconds means: use the quick answers.
+
+**Speech to text, text to speech.** Two different jobs: ears and a mouth. The visitor's own browser does both, so it is free, and it works when my PC is off. We tell it to expect Indian English (`en-IN`).
+
+**No limit?** There is no daily quota any more. But it is one graphics card, so when many people ask together, they wait for each other.
+
+### 4. What the chat may say now
+
+- **About the campus:** every fact must still come from our data, with its source. The checks of Modules 9 and 10 are still there.
+- **About everything else:** it answers from its own knowledge, and the page says so: "It can be wrong".
+- It has no internet, so it does not know today's news or weather, and must say so.
+
+### 5. Hands-on steps
+
+**Round 1: the model.** In Ubuntu, with `ollama serve` running in another window:
+```
+ollama pull qwen3.5:9b
+ollama run qwen3.5:9b --think=false --verbose "Explain a digital twin in 5 lines"
+ollama ps
+```
+`eval rate` is the speed in tokens per second. `ollama ps` should say `100% GPU`.
+
+**Round 2: talk to it on my own PC.** After the pull request is merged:
+```
+cd ~/projects/mini-connected-estate
+git switch main
+git pull
+uv sync
+uv run python src/home_ai.py
+```
+It must end with "The door is open on port 8100". Leave this window open. Start the API and the dashboard in two more windows, as in Module 9, and open http://localhost:8501. The chat page must say **The AI is online**. Try typing, 🎤 and 🗣️.
+
+**Round 3: the phone line.**
+1. Install Tailscale for **Windows** (not in Ubuntu) from https://tailscale.com/download and sign in. The Personal plan is free.
+2. Open **PowerShell** and run:
+```
+tailscale funnel --bg 8100
+```
+The first time it may show a link to switch Funnel on. Open it, agree, and run the line again. Then it shows an address like `https://laptop-name.something.ts.net`. That is the address of my door. A new address can take 10 minutes to work everywhere.
+
+**Round 4: give the website the address and the key.** Show the key in Ubuntu:
+```
+uv run python src/home_ai.py key
+```
+Open https://share.streamlit.io, three dots next to the app, **Settings**, **Secrets**, and add two lines:
+```
+HOME_AI_URL = "https://laptop-name.something.ts.net"
+HOME_AI_KEY = "paste the key here"
+```
+The key is a password. Never put it on GitHub, in a chat or in a screenshot. Then reboot the app.
+
+**Round 5: start with Windows.** Copy `windows/start-my-ai.bat` to the Startup folder: press Windows+R, type `shell:startup`, press Enter, and paste the file there. From Ubuntu, this opens the folder that has the file:
+```
+explorer.exe windows
+```
+Now the AI comes online when I switch on my PC and sign in. It goes offline when the PC sleeps, so check **Settings, System, Power** too.
+
+**To close the phone line completely:** `tailscale funnel reset` in PowerShell. **If the key leaks:** delete the file `.home_ai_key`, start `home_ai.py` again, and put the new key in Streamlit.
+
+### 6. How to check it works
+
+| Check | Result |
+|---|---|
+| `uv run python -m pytest tests/test_home_ai.py`: the lock, the queue, plan B, the voice text | 32 of 32 pass |
+| `uv run python src/check_module9.py`: the exam, now with 4 general questions | 21 of 21 right, in two parts. Tested on a computer without a graphics card, so each answer took 20 to 100 seconds there |
+| Typing, dictating, talking, and "PC off", in an automatic browser | All four worked. The browser used a pretend microphone, so a real voice still needs a test |
+| Speed on my graphics card | (we fill this in) |
+
+### 7. What broke and how we fixed it
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The checker would call every date in a history question "not in our data" | It was made for campus questions only | It now checks dates only when a tool was used or a campus thing is named. An invented service date is still caught |
+| New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
+| The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
+
+### 8. New files
+
+`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.

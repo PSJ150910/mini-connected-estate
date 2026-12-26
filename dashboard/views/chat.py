@@ -1,10 +1,12 @@
-"""Ask the building: questions in plain English, answered from our own data, with sources (Module 9).
+"""Ask the building: talk freely with an AI, or ask about our own data, with sources (Modules 9, 10 and 11).
 
-Every question is first answered WITHOUT AI, by normal code (src/quick_answers.py). That takes about a second, is free
-and has no limit. Under the answer is a button to ask an AI model instead (Module 10):
-  - On your laptop: a local model.
-  - On the public website with an AI key in its secrets: a borrowed model, with fair-use limits for visitors.
-  - On the public website without the key: no button. If the AI fails, answers that were saved earlier are shown.
+Who answers?
+  1. My own AI model, when it can be reached: on this computer, or on my PC through src/home_ai.py. It can talk
+     about anything, and it looks up facts about the campus with the tools of Module 9.
+  2. Otherwise normal code without AI (src/quick_answers.py). It knows only our building, but it always works.
+     Under its answer is a button to ask a borrowed AI model, if the website has a key for one.
+  3. If that fails too, answers that were saved earlier are shown.
+You can type, dictate or talk (dashboard/voice).
 """
 
 import json
@@ -18,9 +20,11 @@ import streamlit as st
 import ui
 from api_client import document_url
 from fair_use import LONGEST_QUESTION, VISITOR_LIMIT, FairUse
+from voice import chat_bar, to_speech
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import cloud_model
+import home_model
 import quick_answers
 import twin_tools
 from ask import MODEL, ask
@@ -28,7 +32,6 @@ from ask import MODEL, ask
 DEMO = st.session_state.get("public_demo", False)
 CLOUD = cloud_model.service()
 twin_tools.nothing_changes = DEMO
-HAS_AI = bool(CLOUD) or not DEMO
 SAVED = Path(__file__).resolve().parents[1] / "saved_answers.json"
 
 EXAMPLES = [
@@ -49,6 +52,15 @@ DOING = {
 }
 
 
+@st.cache_data(ttl=20, show_spinner=False)
+def ollama_is_here():
+    """On my laptop the model runs next to the dashboard, without the door."""
+    try:
+        return any(m.model == MODEL for m in ollama.Client(timeout=2).list().models)
+    except (ConnectionError, httpx.HTTPError, ollama.ResponseError):
+        return False
+
+
 def show_sources(message):
     if message.get("unproven"):
         st.warning(f"Check this answer. These are not in our data: {', '.join(message['unproven'])}")
@@ -57,7 +69,7 @@ def show_sources(message):
     if not message["steps"] and message.get("quick"):
         return
     if not message["steps"]:
-        st.caption("⚪ No building data was used for this answer.")
+        st.caption("⚪ From the AI's own knowledge, not from our building data. It can be wrong.")
         return
     if not message["sources"]:
         st.caption("⚪ We have no data about this, so there is no source to show.")
@@ -99,8 +111,8 @@ def quick_answer(question):
 
 def ai_answer(question):
     """Returns (problem, command to fix it), or (None, None) when the answer is in the chat."""
-    history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][-7:-1]]
-    if not (DEMO and CLOUD):
+    history = [{"role": m["role"], "content": m["content"]} for m in st.session_state["chat"][-9:-1]]
+    if OWN_AI or not (DEMO and CLOUD):  # my own model has no daily limit
         return ask_the_model(question, history)
     # "And AHU-03?" depends on what was said before, and live readings change, so those are never remembered
     can_repeat = not history and ui.moment() is not None
@@ -121,10 +133,16 @@ def ai_answer(question):
 
 
 def ask_the_model(question, history):
-    with st.status("Thinking...") as status:
+    status = st.status("Thinking...")
+    words = st.empty()  # the answer appears here while it is being written
+    with status:
         try:
             result = ask(
-                question, history, at=ui.moment(), on_step=lambda tool, _: status.update(label=DOING.get(tool, tool))
+                question,
+                history,
+                at=ui.moment(),
+                on_step=lambda tool, _: status.update(label=DOING.get(tool, tool)),
+                on_text=words.markdown,
             )
         except cloud_model.CloudBusy:
             status.update(label="The free AI service is busy", state="error")
@@ -135,7 +153,7 @@ def ask_the_model(question, history):
         except cloud_model.CloudKeyProblem:
             status.update(label="The AI service refused the key", state="error")
             return "**Live answers are switched off just now.** The owner of this website must renew the AI key.", None
-        except httpx.HTTPError:  # must come before ConnectionError: it means our own API, not Ollama
+        except httpx.HTTPError:  # our own API, or my PC went away while it was writing. Must come before ConnectionError
             status.update(label="The API is not answering", state="error")
             if DEMO:
                 return "**The free server is not answering.** Wait a minute, then ask again.", None
@@ -179,29 +197,51 @@ def saved_chat():
             show_sources(item)
 
 
+# ---------------------------------------------------------------
+# THE PAGE
+# ---------------------------------------------------------------
+OWN_AI = home_model.is_awake() if home_model.is_set() else (not DEMO and ollama_is_here())
+HAS_AI = bool(CLOUD) or not DEMO
+
 st.title("Ask the building")
-st.caption(
-    "⚡ Fast answers from our own data, without an AI model. Ask about rooms, equipment, repairs, alerts, "
-    "certificates and data quality. It can only read, never change anything."
-)
-if CLOUD:
+if OWN_AI:
     st.caption(
-        f"🤖 The button **Ask the AI** under an answer is optional and slower. 🔒 It sends your question to "
-        f"{CLOUD['name']}, an outside AI service, which may use it to improve AI models. Do not type personal "
-        "information. AI can make mistakes." + (f" Each visitor gets {VISITOR_LIMIT} AI answers." if DEMO else "")
+        "🟢 **The AI is online.** Talk about anything you like. For questions about this campus it looks in our own "
+        "data and shows where the answer comes from. It can only read, never change anything."
     )
-elif HAS_AI:
-    st.caption(f"🤖 The button **Ask the AI** under an answer is optional. It uses {MODEL} on this computer.")
+else:
+    st.caption(
+        "⚡ **Fast answers from our own data**, without an AI model. Ask about rooms, equipment, repairs, alerts, "
+        "certificates and data quality. It can only read, never change anything."
+        + (" The AI for free conversation is offline just now: its computer is switched off." if home_model.is_set() else "")
+    )
+    if CLOUD:
+        st.caption(
+            f"🤖 The button **Ask the AI** under an answer is optional and slower. It sends your question to "
+            f"{CLOUD['name']}, an outside AI service, which may use it to improve AI models."
+            + (f" Each visitor gets {VISITOR_LIMIT} AI answers." if DEMO else "")
+        )
+with st.expander("🔒 Privacy, and how to use the microphone"):
+    st.markdown(
+        "- **🎤 Dictate:** speak, and your words appear in the box. Check them, then press send.\n"
+        "- **🗣️ Talk:** speak, and hear the answer. Then it listens again. Press Stop to end.\n"
+        "- Your browser turns your voice into text. Chrome, for example, uses Google's servers for that. This "
+        "website gets only the text.\n"
+        + ("- Your questions are answered on the project owner's own PC, not by an AI company.\n" if OWN_AI else "")
+        + "- Do not share personal information. AI can make mistakes."
+    )
 st.session_state.setdefault("chat", [])
 
 clicked = None
 if not st.session_state["chat"]:
-    st.write("Try one of these, or type your own question below:")
-    for column, example in zip(st.columns(2) * 2, EXAMPLES, strict=True):
+    st.write("Try one of these, or ask your own question below:")
+    examples = [*EXAMPLES[:3], "Explain a digital twin to a 10-year-old"] if OWN_AI else EXAMPLES
+    for column, example in zip(st.columns(2) * 2, examples, strict=True):
         if column.button(example, width="stretch"):
             clicked = example
 elif st.button("Start a new chat"):
     st.session_state["chat"] = []
+    st.session_state.pop("speak", None)
     st.rerun()
 
 for message in st.session_state["chat"]:
@@ -212,16 +252,24 @@ for message in st.session_state["chat"]:
             if message.get("quick"):
                 st.caption(f"⚡ Answered in {max(message['seconds'], 0.1):.1f} seconds, without AI.")
 
-ask_ai = None  # the question that the visitor wants to give to the AI
+ask_ai = None  # the question that the visitor wants to give to the borrowed AI
 last = st.session_state["chat"][-1] if st.session_state["chat"] else {}
-if HAS_AI and last.get("quick"):
+if HAS_AI and not OWN_AI and last.get("quick"):
     label = "🤖 Not what you meant? Ask the AI (slower)" if last["understood"] else "🤖 Ask the AI (slower)"
     if st.button(label):
         ask_ai = last["question"]
 
-typed = st.chat_input(
-    "Ask about rooms, equipment, repairs, certificates...", max_chars=LONGEST_QUESTION if DEMO else None
-)
+with st.bottom:
+    sent = chat_bar(
+        speak=st.session_state.get("speak"),
+        max_chars=2000 if OWN_AI or not DEMO else LONGEST_QUESTION,
+        messages=len(st.session_state["chat"]),
+    )
+typed = None
+# The bar keeps its last message on every rerun, so we look at the number to see if it is a new one
+if sent and sent["n"] != st.session_state.get("last_sent"):
+    st.session_state["last_sent"] = sent["n"]
+    typed = sent["text"][:2000]
 question = typed or clicked or ask_ai
 if question:
     if ask_ai:
@@ -231,7 +279,11 @@ if question:
         with st.chat_message("user"):
             st.markdown(question)
     with st.chat_message("assistant"):
-        problem, command = ai_answer(question) if ask_ai else quick_answer(question)
+        problem, command = ai_answer(question) if ask_ai or OWN_AI else quick_answer(question)
+        if problem and OWN_AI and not ask_ai:  # the PC was switched off in the middle, or too many people ask
+            home_model.look_again()
+            ollama_is_here.clear()
+            problem, command = quick_answer(question)
         if problem:
             if ask_ai:
                 st.session_state["chat"].append(quick)
@@ -243,8 +295,15 @@ if question:
             st.session_state["show_saved"] = DEMO  # the backup: visitors always get something
         else:
             st.session_state["show_saved"] = False
+        if typed and sent["spoken"]:  # in talk mode the browser waits for something to say
+            words = to_speech(st.session_state["chat"][-1]["content"]) if not problem else "Sorry, that did not work."
+            st.session_state["speak"] = {"text": words, "n": sent["n"]}
+        if not problem or (typed and sent["spoken"]):
+            st.session_state["problem"] = problem
             st.rerun()
 
+if problem := st.session_state.pop("problem", None):
+    st.error(problem)
 if st.session_state.get("show_saved"):
     st.subheader("Saved answers")
     saved_chat()
