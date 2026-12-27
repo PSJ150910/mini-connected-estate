@@ -235,6 +235,7 @@ with st.expander("🔒 Privacy, and how to use the microphone"):
     st.markdown(
         "- **🎤 Dictate:** speak, and your words appear in the box. Check them, then press send.\n"
         "- **🗣️ Talk:** speak, and hear the answer. Then it listens again. Press Stop to end."
+        + (' If it says so, wake it up with its name first, for example "Hey Nova". ' if OWN_AI else "")
         + (" You can interrupt it: just start talking.\n" if OWN_AI else "\n")
         + (
             "- The project owner's PC turns your voice into text, and does not save the sound. If it cannot, your browser "
@@ -244,7 +245,9 @@ with st.expander("🔒 Privacy, and how to use the microphone"):
             "website gets only the text.\n"
         )
         + ("- Your questions are answered on the project owner's own PC, not by an AI company.\n" if OWN_AI else "")
-        + "- Do not share personal information. AI can make mistakes."
+        + "- **Voice:** choose one under the box, and press ▶ to hear it. Voices marked *online* belong to your browser, "
+        "and its maker (for example Microsoft) gets the text of the answer to read it aloud.\n"
+        "- Do not share personal information. AI can make mistakes."
     )
 st.session_state.setdefault("chat", [])
 
