@@ -5,6 +5,7 @@ Run with:  uv run python -m pytest -v tests/test_public_demo.py
 
 import json
 import sys
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -67,9 +68,10 @@ def test_saved_answers_have_readable_sources():
 
 
 def test_dashboard_waits_for_a_sleeping_api(monkeypatch):
-    """Free hosting: first no answer, then "not ready yet", then awake."""
-    answers = [httpx.ConnectTimeout("asleep"), httpx.Response(503), httpx.Response(200, json={"public_demo": True})]
-    answers.append(answers[-1])  # the last question gets the same good answer
+    """Free hosting: first no answer, then "not ready yet", then a "please wait" page, then awake."""
+    please_wait = httpx.Response(200, text="<html>Your service is waking up</html>")
+    awake = httpx.Response(200, json={"public_demo": True})
+    answers = [httpx.ConnectTimeout("asleep"), httpx.Response(503), please_wait, awake]
 
     def reply(request):
         answer = answers.pop(0)
@@ -81,5 +83,24 @@ def test_dashboard_waits_for_a_sleeping_api(monkeypatch):
     monkeypatch.setattr(api_client, "API_URL", "https://api.example")
     monkeypatch.setattr(api_client, "_client", lambda: client)
     monkeypatch.setattr(api_client.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(api_client, "keep_api_awake", lambda: None)
+    monkeypatch.setattr(api_client, "_awake", {"until": 0.0, "answer": None})
     assert api_client.wait_for_api() == {"public_demo": True}
     assert not answers
+    assert api_client.wait_for_api() == {"public_demo": True}  # from memory: there are no answers left
+
+
+def test_the_api_may_sleep_only_at_night():
+    assert api_client.is_daytime(datetime(2026, 12, 26, 0, 45, tzinfo=UTC))  # 06:15 in India
+    assert not api_client.is_daytime(datetime(2026, 12, 25, 19, 0, tzinfo=UTC))  # 00:30 in India
+
+
+def test_the_website_installs_the_same_versions():
+    """dashboard/requirements.txt is the short list for Streamlit. It must agree with uv.lock."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    versions = {p["name"]: p.get("version") for p in lock["package"]}
+    lines = (ROOT / "dashboard" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    pins = [line.split("==") for line in lines if line and not line.startswith("#")]
+    assert len(pins) >= 5
+    for name, version in pins:
+        assert versions[name] == version

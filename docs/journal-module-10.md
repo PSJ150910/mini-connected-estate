@@ -49,7 +49,7 @@ Until now the project was like a home-cooked meal: wonderful, but only in my kit
 | API | [Render](https://render.com/docs/free) | Sleeps after 15 minutes without visitors, and needs about a minute to wake up. 750 hours a month |
 | Dashboard | [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud) | Sleeps after 12 hours without visitors. A visitor wakes it with a button |
 
-**Monitoring.** A website can break while nobody looks. Once a day GitHub asks our `/health` address if it is fine, and sends an email if not.
+**Monitoring.** A website can break while nobody looks. Four times a day GitHub opens our website like a visitor, and sends an email if it does not open. Asking only `/health` was not enough: the data server can be fine while the dashboard sleeps.
 
 ### 3. What is different on the public website
 
@@ -87,7 +87,7 @@ API_URL = "https://YOUR-ADDRESS.onrender.com"
 ```
 4. Click **Deploy**, and open the new address on your phone.
 
-**Round 4: monitoring.** On GitHub: Settings, Secrets and variables, Actions, tab **Variables**, New repository variable. Name `LIVE_API_URL`, value = the Render address.
+**Round 4: monitoring.** Nothing to do. Four times a day GitHub opens the website in a real browser (`src/check_website.py`) and sends an email if it does not open. To try it now: GitHub, **Actions**, **Is the website up?**, **Run workflow**.
 
 **Round 5: see a red cross (optional).** On a new branch, change `18` to `19` in the first test of `tests/test_dashboard.py`, push it, and look at the **Actions** page. Then delete the branch.
 
@@ -127,6 +127,7 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 | OpenRouter did not answer, and the page said "busy or limit used up" | The three free models I chose first were probably overloaded or gone. The page used the same words for every problem | Other models are now the default, with `openrouter/free` as the last one. The page tells "overloaded" and "refused" apart, and the real reason is in the app's log |
 | An answer took 90 seconds, also after I set a limit of 30 seconds | A service can send an empty "I am still here" signal while the model thinks, and every signal starts the clock of the library again. I think this is what happened here | The program now looks at its own clock too. A model that needs more than 40 seconds is skipped, and not asked again for 10 minutes |
 | The fast chat still felt slow: the answer was found in 1 second, but the page needed some seconds more | Streamlit runs the whole page again after every click. Each time it asked the free server the same things: are you awake, which days are there, which alerts | A *cache*: the page remembers for some minutes what does not change. "Now" is never remembered |
+| One morning the website stayed on "waking up" and did not open | Both free hosts let us sleep: Render after 15 minutes, Streamlit after 12 hours. I could not see afterwards which one was stuck. Streamlit also had to load all 1.4 GB of our libraries, although the dashboard needs only 5 of them | Four changes. (1) GitHub visits the website four times a day, so the dashboard does not reach 12 hours. (2) While the dashboard is awake, it asks the data server something every 10 minutes from 06:00 to midnight in India. (3) `dashboard/requirements.txt` is a short list: 445 MB. (4) The waiting page counts the seconds, and shows a **Try again** button after 4 minutes |
 | The Live button came late on the website | Render did not start the new version by itself after the merge | **Manual Deploy**, then **Deploy latest commit**, on the Render page |
 | Why do the recorded days stop on 31 August? | We made the sensor data in Module 1 for 1 March to 31 August 2026. That covers cold days with heating, hot days, holidays and the planted faults | Not a fault. The start and end dates are in `src/simulate_sensors.py` |
 | Online, the 3D view first said "Could not read this IFC model" and drew the school seconds later | The internet is slower than my laptop. The page asked for a second drawing while the IFC reader was still downloading | All drawings now wait for the same download. Lesson: test with a slow connection too |
@@ -138,6 +139,8 @@ Record with [OBS Studio](https://obsproject.com) (free): add the source **Window
 Added later for live answers: `src/cloud_model.py` (talks to Groq or OpenRouter), `src/doc_words.py` and `data/doc_pages.json` (word search in the PDFs), `dashboard/fair_use.py` (limits for visitors), `tests/test_cloud_model.py`.
 
 Added for the quick answers: `src/quick_answers.py`, `src/same_meaning.py` (the word list), `tests/test_quick_answers.py`.
+
+Added against sleeping: `src/check_website.py`, `dashboard/requirements.txt`.
 
 ### 9. Live AI answers on the public website
 

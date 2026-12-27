@@ -1,22 +1,25 @@
-# Monitoring: once a day, is the public website still up? GitHub sends you an email if this fails.
-# It needs the public address of the API, once: GitHub > Settings > Secrets and variables > Actions >
-# Variables > New repository variable, name LIVE_API_URL.
+# Monitoring: four times a day, does the public website open? GitHub sends you an email if this fails.
+# The visit also keeps the dashboard awake: Streamlit lets it sleep after 12 hours without a visitor.
+# GitHub stops timed jobs after 60 days without a commit. Then press "Enable" on the Actions page.
 name: Is the website up?
 
 on:
   schedule:
-    - cron: "17 6 * * *"   # 06:17 UTC every day
+    - cron: "40 0,6,12,18 * * *"   # 06:10, 12:10, 18:10 and 00:10 in India. GitHub is often some minutes late
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  ping:
-    if: vars.LIVE_API_URL != ''
+  visit:
+    if: github.repository == 'PSJ150910/mini-connected-estate'   # not in copies of this repository
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Ask the API if it is healthy (it may need a minute to wake up)
-        env:
-          LIVE_API_URL: ${{ vars.LIVE_API_URL }}
-        run: curl --fail --silent --show-error --max-time 90 --retry 4 --retry-delay 15 --retry-all-errors "${LIVE_API_URL%/}/health"
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Get a browser
+        run: uv run --no-project --with playwright playwright install --with-deps chromium
+      - name: Open the website like a visitor, and wake it if it sleeps
+        run: uv run --no-project --with playwright python src/check_website.py

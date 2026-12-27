@@ -1,0 +1,8 @@
+# Only what the dashboard itself needs, for Streamlit Community Cloud. It looks here before it looks at uv.lock.
+# With all libraries of the project (AI search, BIM, machine learning) waking up takes much longer.
+# The versions are the same as in uv.lock, and a test checks that.
+httpx==0.29.0
+ollama==0.6.5
+pandas==3.1.1
+plotly==7.2.0
+streamlit==1.69.0
