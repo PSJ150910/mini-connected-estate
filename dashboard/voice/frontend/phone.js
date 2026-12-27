@@ -11,7 +11,8 @@
 const QUIET = 1000; // ms of silence after your words: you are finished (only when the browser listens)
 const THINKING = 2500; // ms, when your last word shows that more is coming ("and", "because")
 const MORE_COMES = /\b(and|or|but|because|so|the|a|an|of|to|in|for|with|is|are|um|uh|hmm)$/i;
-const STOP_WORDS = /^(stop|wait|okay stop|ok stop|hold on|no|enough|quiet)\b/i;
+// "Stop" is short, so it is often heard a bit wrongly
+const STOP_WORDS = /^(?:it'?s |the )?(stop|stopp?ed|st[aou]b|dub|wait|okay stop|ok stop|hold on|no|enough|quiet)\b/i;
 const NODDING = /^((hm+|m+|mhm|uh|huh|um|ah|oh|okay|ok|yeah|yes|right|wow|nice|i see|got it)[\s.,!?]*)+$/i; // "go on"
 const NOTHING = /^((hm+|m+|mhm|uh|huh|um|ah|oh)[\s.,!?]*)*$/i;
 const wordsOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
