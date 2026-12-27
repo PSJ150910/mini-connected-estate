@@ -2,10 +2,11 @@
 
 It is "full duplex", like a real phone: both sides can send at the same time. So the visitor can interrupt.
 
-    browser: your words  ------------------>  this program --> the AI writes --> sentence 1 --> voice --+
+    browser: your sound --> ears.py --> your words --> the AI writes --> sentence 1 --> voice --+
     browser: plays sentence 1  <-------------------------------------------------------------------------+
              (sentence 2 is being written and spoken in the meantime)
 
+The ears are in ears.py. Without them the browser listens itself, and sends words.
 The voice is Kokoro, a small open model (92 MB). It runs on the processor, because the graphics card is full with
 the big model. home_ai.py downloads it once.
 """
@@ -17,7 +18,6 @@ import os
 import threading
 import time
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 import numpy as np
@@ -25,11 +25,12 @@ import ollama
 from fastapi import WebSocket, WebSocketDisconnect
 
 import ask
+import ears
 import twin_tools
 import voice_ticket
+from ears import FOLDER, Listener, download
 from speech_text import Sentences
 
-FOLDER = Path(__file__).resolve().parent.parent / "data" / "processed" / "voice"
 FILES = {
     "kokoro-v1.0.int8.onnx": 92361271,  # name: size in bytes, to notice a broken download
     "voices-v1.0.bin": 28214398,
@@ -38,10 +39,12 @@ FROM = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-file
 VOICE = os.environ.get("TWIN_VOICE", "bm_george")  # a calm British man. Others: af_heart, bf_emma, am_michael
 LONGEST_QUESTION = 1000  # letters
 MOST_CALLS = 5  # browsers connected at the same time
-SILENT_FOR = 300  # seconds without a question, then we hang up
+SILENT_FOR = 300  # seconds in which nobody talks, then we hang up
+BIGGEST_PIECE = 64_000  # bytes of sound in one message, 2 seconds
 SHORT = (
     "\n\nThis is a spoken conversation. Your answer is read aloud. Talk like a person on the phone: one to three short "
-    "sentences, the answer first. No lists, tables, headings, symbols or emojis. The question comes from speech "
+    "sentences, the answer first. Only when they ask for a story or for details, say up to ten sentences. "
+    "No lists, tables, headings, symbols or emojis. The question comes from speech "
     "recognition, so a word can be wrong: use the most likely meaning."
 )
 _voice = None
@@ -60,21 +63,9 @@ def load_voice():
     except ImportError:
         print("The natural voice is not installed. Start me with:  uv run --group voice python src/home_ai.py")
         return False
-    FOLDER.mkdir(parents=True, exist_ok=True)
     try:
         for name, size in FILES.items():
-            path = FOLDER / name
-            if path.exists() and path.stat().st_size == size:
-                continue
-            print(f"Downloading the voice, {name} ({size / 1e6:.0f} MB, only once)...")
-            part = path.with_suffix(".part")
-            with httpx.stream("GET", FROM + name, follow_redirects=True, timeout=60) as answer, part.open("wb") as file:
-                answer.raise_for_status()
-                for piece in answer.iter_bytes():
-                    file.write(piece)
-            if part.stat().st_size != size:
-                raise OSError(f"{name} is not complete")
-            part.replace(path)
+            download(FROM + name, FOLDER / name, size)
     except (httpx.HTTPError, OSError) as error:
         print(f"Could not download the voice ({error!r}). Start me again to try again.")
         return False
@@ -175,6 +166,8 @@ async def call(browser: WebSocket, key, card):
     loop = asyncio.get_running_loop()
     post = asyncio.Queue()  # everything for the browser goes through here, in the right order
     stop, turn = threading.Event(), None
+    listener = None  # the ears, when the browser sends sound
+    last = time.monotonic()
 
     async def postman():
         while True:
@@ -209,18 +202,39 @@ async def call(browser: WebSocket, key, card):
     delivery = asyncio.create_task(postman())
     try:
         while True:
-            raw = await asyncio.wait_for(browser.receive_text(), SILENT_FOR)
+            packet = await asyncio.wait_for(browser.receive(), SILENT_FOR)
+            if packet["type"] == "websocket.disconnect":
+                break
+            if packet.get("bytes") is not None:  # sound from the microphone
+                piece = packet["bytes"]
+                if listener and len(piece) <= BIGGEST_PIECE and len(piece) % 2 == 0:
+                    listener.hear(piece)
+                    if turn and not turn.done():
+                        last = time.monotonic()
+                    if time.monotonic() - max(last, listener.last_heard) > SILENT_FOR:
+                        await browser.close(4000, "Nobody is talking")
+                        break
+                continue
+            raw = packet.get("text") or ""
             message = json.loads(raw) if len(raw) < 50_000 else {}
             if not isinstance(message, dict):
                 break
+            last = time.monotonic()
             if message.get("type") in ("stop", "ask"):
                 stop.set()  # a new question also ends the old answer
-            if message.get("type") != "ask":
+            if message.get("type") == "finish" and listener:
+                await listener.finish()
+            if message.get("type") not in ("ask", "listen"):
                 continue
             facts = voice_ticket.read(message.get("ticket"), key)
             if not facts:
                 await browser.close(1008, "This ticket is not valid")
                 break
+            if message["type"] == "listen":  # the browser asks: can you listen for me?
+                if ears.ready() and not listener:
+                    listener = Listener(post.put_nowait)
+                post.put_nowait({"type": "ears", "on": bool(listener)})
+                continue
             question = str(message.get("text", "")).strip()[:LONGEST_QUESTION]
             if question:
                 stop = threading.Event()
@@ -235,6 +249,8 @@ async def call(browser: WebSocket, key, card):
         _calls -= 1
         if turn:
             await asyncio.wait([turn])
+        if listener:
+            await listener.close()
         try:
             await browser.close()
         except (RuntimeError, WebSocketDisconnect):  # it is closed already

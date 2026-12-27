@@ -2,7 +2,7 @@
 
 import re
 
-LONGEST_SPEECH = 600  # letters, about 40 seconds. Nobody wants to listen to a whole page
+LONGEST_SPEECH = 1500  # letters, about a minute and a half. Nobody wants to listen to a whole page
 FIRST_PIECE = 40  # letters. The very first piece may stop at a comma, so the voice can start sooner
 # A sentence ends at . ! ? with a space behind it, so "27.9" and "WO-1.pdf" stay in one piece. A line end counts too
 END = re.compile(r"[.!?][\"')*]*\s+|\n+")

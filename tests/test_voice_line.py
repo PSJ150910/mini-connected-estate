@@ -49,7 +49,7 @@ def test_sentences_are_ready_as_soon_as_possible(answer, sentences):
 
 def test_a_very_long_answer_is_cut():
     spoken = feed("This is one sentence. " * 100)
-    assert spoken[-1] == "The rest is on the screen." and len(" ".join(spoken)) < 700
+    assert spoken[-1] == "The rest is on the screen." and len(" ".join(spoken)) < 1600
 
 
 def test_a_changed_answer_is_noticed():
@@ -150,3 +150,38 @@ def test_too_many_calls(line, monkeypatch):
     monkeypatch.setattr(voice_line, "MOST_CALLS", 0)
     with line.websocket_connect("/voice") as call, pytest.raises(WebSocketDisconnect):
         call.receive_json()
+
+
+def test_the_browser_can_send_its_sound(line, monkeypatch):
+    class Pretend:
+        """Repeats how many bytes it heard."""
+
+        last_heard = time.monotonic()
+
+        def __init__(self, send):
+            self.send = send
+
+        def hear(self, raw):
+            self.send({"type": "heard", "text": f"{len(raw)} bytes", "done": True})
+
+        async def close(self):
+            pass
+
+    with line.websocket_connect("/voice") as call:  # the ears are not loaded: the browser must listen itself
+        call.send_json({"type": "listen", "ticket": line.ticket})
+        assert call.receive_json() == {"type": "ears", "on": False}
+
+    monkeypatch.setattr(voice_line.ears, "ready", lambda: True)
+    monkeypatch.setattr(voice_line, "Listener", Pretend)
+    with line.websocket_connect("/voice") as call:
+        call.send_bytes(b"1234")  # without a ticket nobody listens
+        call.send_json({"type": "listen", "ticket": line.ticket})
+        assert call.receive_json() == {"type": "ears", "on": True}
+        call.send_bytes(b"123")  # not 16 bits each
+        call.send_bytes(b"123456")
+        assert call.receive_json()["text"] == "6 bytes"
+        monkeypatch.setattr(voice_line, "SILENT_FOR", -1)
+        call.send_bytes(b"123456")
+        with pytest.raises(WebSocketDisconnect) as end:
+            call.receive_json()
+        assert end.value.code == 4000
