@@ -56,6 +56,7 @@ dev = [
 ]
 voice = [
     "kokoro-onnx>=0.7.0",
+    "sherpa-onnx>=2.0.4",
 ]
 
 [tool.uv.sources]

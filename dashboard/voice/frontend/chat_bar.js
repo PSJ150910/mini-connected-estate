@@ -1,5 +1,5 @@
 // The chat bar: type, dictate or talk. Runs in the visitor's browser.
-//   Listening: the browser's own SpeechRecognition (Chrome, Edge and Safari have it).
+//   Listening: my PC, when it is on (phone.js). Otherwise the browser's own SpeechRecognition.
 //   Speaking:  the browser's own speechSynthesis (every modern browser has it).
 const $ = (id) => document.getElementById(id);
 const [box, mic, talk, send, note] = ["box", "mic", "talk", "send", "note"].map($);
@@ -120,11 +120,59 @@ function setMode(next, message = "") {
   say(message);
 }
 
+const SPEAK_NOW = "Listening. Speak now, and press 🎤 again when you are finished.";
+const check = () => (box.value ? "Check your words, then press send." : "I heard nothing. Try again.");
+
+function dictateInBrowser() {
+  if (!Recognition) return setMode("type", "This browser can't listen. Try Chrome, Edge or Safari, or type your question.");
+  say(SPEAK_NOW);
+  const before = box.value;
+  listen((problem) => {
+    if (reason(problem)) return setMode("type", reason(problem));
+    failures = box.value === before ? failures + 1 : 0;
+    if (failures >= 3) return setMode("type", check());
+    dictateInBrowser(); // browsers stop after a silence. You are finished when YOU press the button
+  });
+}
+
+async function dictateToThePC() {
+  let written = box.value.trimEnd();
+  const show = (words) => { box.value = [written, words].filter(Boolean).join(" ").slice(0, box.maxLength); fit(); };
+  const mine = (phone = new Phone({
+    status: () => say(SPEAK_NOW),
+    words: show,
+    dictated: (words) => { show(words); written = box.value; },
+    ended: (message) => setMode("type", reason(message) || message),
+  }, LANGUAGE, Recognition));
+  say("Starting the microphone...");
+  try {
+    await mine.start(line, []);
+  } catch (error) {
+    if (phone !== mine) return;
+    mine.hangUp();
+    phone = null;
+    if (error.name === "NotAllowedError") return setMode("type", reason("not-allowed"));
+    if (error.name === "NotFoundError") return setMode("type", reason("audio-capture"));
+    dictateInBrowser();
+  }
+}
+
+async function endDictation() {
+  const mine = phone;
+  if (mine?.pcEars) {
+    say("Writing your last words...");
+    await mine.lastWordsPlease();
+    if (phone !== mine) return false; // something else was pressed in the meantime
+  }
+  setMode("type", check());
+  return true;
+}
+
 mic.onclick = () => {
-  if (!Recognition) return say("This browser can't listen. Try Chrome, Edge or Safari, or type your question.");
-  if (mode === "dictate") return setMode("type", box.value ? "Check your words, then press send." : "");
-  setMode("dictate", "Listening. Speak now, and press 🎤 again when you are finished.");
-  listen((problem) => setMode("type", reason(problem) || (box.value ? "Check your words, then press send." : "I heard nothing. Try again.")));
+  if (mode === "dictate") return endDictation();
+  setMode("dictate");
+  if (line && window.AudioContext && navigator.mediaDevices) return dictateToThePC();
+  dictateInBrowser();
 };
 
 function hearQuestion() {
@@ -173,13 +221,14 @@ async function callThePC() {
     phone = null;
     if (error.name === "NotAllowedError") return setMode("type", reason("not-allowed"));
     if (error.name === "NotFoundError") return setMode("type", reason("audio-capture"));
+    if (!Recognition) return setMode("type", "This browser can't talk. Try Chrome, Edge or Safari, or type your question.");
     hearQuestion(); // no direct line: talk the slower way, over the website
   }
 }
 
 talk.onclick = () => {
   if (mode === "talk") return setMode("type");
-  if (!Recognition || !voice) return say("This browser can't talk. Try Chrome, Edge or Safari, or type your question.");
+  if (!voice || (!Recognition && !line)) return say("This browser can't talk. Try Chrome, Edge or Safari, or type your question.");
   setMode("talk");
   // iPhones only allow speech that starts with a tap, so "wake up" the voice during this tap
   voice.speak(new SpeechSynthesisUtterance(" "));
@@ -187,8 +236,8 @@ talk.onclick = () => {
   hearQuestion();
 };
 
-const typed = () => {
-  if (mode === "dictate") setMode("type");
+const typed = async () => {
+  if (mode === "dictate" && !(await endDictation())) return;
   if (phone) { // typing during a call works too
     const text = box.value.trim();
     if (text) { if (phone.speaking() || phone.busy) phone.interrupt(); phone.forget(); phone.ask(text); }

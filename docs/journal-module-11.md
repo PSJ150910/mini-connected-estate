@@ -68,7 +68,7 @@ I wanted an open model that is as good as Claude Opus 5.6. On 26 December 2026 t
 
 **Fallback.** Plan B, chosen by the program itself. Every 30 seconds at most, the website asks the PC "are you awake?". No answer within 4 seconds means: use the quick answers.
 
-**Speech to text, text to speech.** Two different jobs: ears and a mouth. The visitor's own browser does both, so it is free, and it works when my PC is off. We tell it to expect Indian English (`en-IN`).
+**Speech to text, text to speech.** Two different jobs: ears and a mouth. The visitor's own browser can do both, so it is free, and it works when my PC is off. (Since section 7, my PC does both when it is on.) We tell it to expect Indian English (`en-IN`).
 
 **No limit?** There is no daily quota any more. But it is one graphics card, so when many people ask together, they wait for each other.
 
@@ -144,7 +144,7 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 1. **A direct line.** A *WebSocket* is an open phone line between the browser and my PC. The words no longer travel through the website.
 2. **Speaking while writing.** The first sentence is spoken while the second is still being written (`src/speech_text.py` cuts the sentences).
 3. **"Let me check."** When the AI must look something up, it says so at once, like a person.
-4. **Knowing when I am finished.** 0.6 seconds of silence is enough. If my last word is "and" or "because", it waits longer.
+4. **Knowing when I am finished.** At first, 0.6 seconds of silence was enough. That was too short, see section 7.
 
 **Barge-in** means interrupting. The microphone stays open while the AI speaks. When it hears a voice it speaks softer, and when it hears real words it stops. Its own voice must not count: the browser removes the echo, and words that the AI is just saying are ignored.
 
@@ -152,7 +152,52 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 
 **Tickets.** The browser talks to my PC directly, but may never see the secret key, because every visitor can read what is in a browser. So the website signs a ticket that works for 15 minutes and only for talking (`src/voice_ticket.py`).
 
-### 7. How to check it works
+### 7. Better ears: no stopping in the middle
+
+**The problem.** Talking stopped in the middle, and it did not always understand me. I looked for the reasons in the code:
+- 0.6 seconds of silence meant "finished". But people stop to think.
+- Two wrongly heard words, from noise or from its own voice, counted as an interruption.
+- An answer was cut after 600 letters.
+- The browser's speech recognition cannot learn our words, such as "AHU-02".
+
+**The new ears** are three small models on my PC (`src/ears.py`). The sound goes through them one after the other:
+
+| Step | Model | What it does |
+|---|---|---|
+| 1. Is this a voice? | Silero VAD, 2 MB | Throws away the fan, the keyboard and the door. VAD means *voice activity detection* |
+| 2. Is the sentence finished? | Smart Turn v3.2, 9 MB | Listens to the melody of the voice. Finished: wait 0.5 seconds. Not finished: wait up to 2.5 seconds |
+| 3. Which words are this? | Qwen3-ASR 0.6B, 1 GB | Writes the words. ASR means *automatic speech recognition* |
+
+They run on the processor, because the graphics card is full with the big model.
+
+**Why Qwen3-ASR?** A study measured how many words go wrong for each accent (*WER*, word error rate, lower is better):
+
+| Model | Indian English | US English |
+|---|---|---|
+| Whisper large-v3 (the famous one) | 19.0% | 7.5% |
+| Qwen3-ASR 0.6B (chosen) | 11.1% | 7.5% |
+| Qwen3-ASR 1.7B | 7.8% | 5.8% |
+
+Source: [accents in Common Voice 24](https://arxiv.org/html/2604.21276v1). The 1.7B model is better still, but I found no ready file of it for the tool that we use. So about one word in nine can still be wrong with an Indian accent. No model understands everybody perfectly.
+
+**Our own words.** The ears get a list of names, such as "Block C" and "AHU-02". Without the list it wrote "Black Sea". To change the list: `TWIN_WORDS="Block A,Block B,AHU-01" uv run --group voice python src/home_ai.py`.
+
+**Echo.** Words that the AI just said are taken away from what the microphone heard. "Okay", "hmm" and "yes" do not interrupt it. "Stop" and real sentences do.
+
+**When the internet line breaks,** the browser calls again by itself, and the conversation goes on.
+
+**🎤 Dictation** uses the same ears, and stops only when I press the button.
+
+**Get the new ears:** stop `home_ai.py` with Ctrl+C, then:
+```
+git switch main
+git pull
+uv sync --group voice
+uv run --group voice python src/home_ai.py
+```
+The first start downloads 0.9 GB and unpacks it. It must say "The ears are ready". Restart the dashboard too, and reload the page.
+
+### 8. How to check it works
 
 | Check | Result |
 |---|---|
@@ -160,9 +205,11 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 | `uv run python src/check_module9.py`: the exam, now with 4 general questions | 21 of 21 right, in two parts. Tested on a computer without a graphics card, so each answer took 20 to 100 seconds there |
 | Typing, dictating, talking, and "PC off", in an automatic browser | All four worked. The browser used a pretend microphone, so a real voice still needs a test |
 | Talking on the direct line, with the real Kokoro voice, a pretend microphone and a pretend AI | The first sound came 0.8 to 1.4 seconds after the question was sent. Interrupting stopped the voice at once |
+| `uv run python -m pytest tests/test_ears.py`: pauses, clicks, long talks, the button | 10 of 10 pass |
+| Computer-made voices (two of them Hindi voices speaking English) through the real ears | A pause of 1.5 seconds in the middle, a noisy room and a talk of 18 seconds came out as one complete question. Typing sounds were ignored. A few short words came out wrong ("hottest" as "hardest" in one run). Real people still need a test |
 | Speed on my graphics card | (we fill this in) |
 
-### 8. What broke and how we fixed it
+### 9. What broke and how we fixed it
 
 | Problem | Cause | Fix |
 |---|---|---|
@@ -170,6 +217,6 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 | New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
 | The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
 
-### 9. New files
+### 10. New files
 
-`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.
+`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. For the ears: `src/ears.py`, `dashboard/voice/frontend/ear.js`, `tests/test_ears.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.

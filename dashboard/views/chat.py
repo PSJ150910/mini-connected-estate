@@ -236,8 +236,13 @@ with st.expander("🔒 Privacy, and how to use the microphone"):
         "- **🎤 Dictate:** speak, and your words appear in the box. Check them, then press send.\n"
         "- **🗣️ Talk:** speak, and hear the answer. Then it listens again. Press Stop to end."
         + (" You can interrupt it: just start talking.\n" if OWN_AI else "\n")
-        + "- Your browser turns your voice into text. Chrome, for example, uses Google's servers for that. This "
-        "website gets only the text.\n"
+        + (
+            "- The project owner's PC turns your voice into text, and does not save the sound. If it cannot, your browser "
+            "does it. Chrome, for example, uses Google's servers for that.\n"
+            if OWN_AI
+            else "- Your browser turns your voice into text. Chrome, for example, uses Google's servers for that. This "
+            "website gets only the text.\n"
+        )
         + ("- Your questions are answered on the project owner's own PC, not by an AI company.\n" if OWN_AI else "")
         + "- Do not share personal information. AI can make mistakes."
     )

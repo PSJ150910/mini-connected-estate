@@ -33,6 +33,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket
 from fastapi.responses import StreamingResponse
 
 import ask
+import ears
 import voice_line
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -222,6 +223,7 @@ if __name__ == "__main__":
     try:
         load_model()
         voice_line.load_voice()
+        ears.load_ears()
         read_rules()
         my_key()
         print(f"\nThe door is open on port {PORT}. Leave this window open. Ctrl+C closes it.")

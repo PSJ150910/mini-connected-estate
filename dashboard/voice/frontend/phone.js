@@ -1,22 +1,30 @@
 // THE PHONE: full duplex talking with the AI on my PC (the other end is src/voice_line.py).
 // It listens ALL the time, also while the AI speaks. So you can interrupt it, like a person.
 //
+// Who listens? Best: my PC (src/ears.py). The browser sends the microphone sound, and gets the words back.
+// If the ears of the PC are not there, the browser's own speech recognition listens.
+//
 // The hard part is that the microphone also hears the AI's own voice from the loudspeaker. Three defences:
 //   1. Echo cancellation: the browser removes what it plays itself from the microphone sound.
 //   2. Only a voice that is clearly there for a moment counts, not a click or a cough.
 //   3. Words that the AI is saying at this moment are not counted as your words.
-const QUIET = 600; // ms of silence after your words: you are finished
-const THINKING = 1500; // ms, when your last word shows that more is coming ("and", "because")
+const QUIET = 1000; // ms of silence after your words: you are finished (only when the browser listens)
+const THINKING = 2500; // ms, when your last word shows that more is coming ("and", "because")
 const MORE_COMES = /\b(and|or|but|because|so|the|a|an|of|to|in|for|with|is|are|um|uh|hmm)$/i;
 const STOP_WORDS = /^(stop|wait|okay stop|ok stop|hold on|no|enough|quiet)\b/i;
+const NODDING = /^((hm+|m+|mhm|uh|huh|um|ah|oh|okay|ok|yeah|yes|right|wow|nice|i see|got it)[\s.,!?]*)+$/i; // "go on"
+const NOTHING = /^((hm+|m+|mhm|uh|huh|um|ah|oh)[\s.,!?]*)*$/i;
+const wordsOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
 
 class Phone {
   // on = { status(text), words(text), answer(text), turn({question, answer, result}), ended(message) }
+  // on.dictated(text): then it only writes your words down, and asks nothing
   constructor(on, language, Recognition) {
     Object.assign(this, { on, language, Recognition });
     this.n = 0; // number of the question. Sound for an older question is thrown away
     this.playing = []; // pieces of sound that are planned or playing
     this.turns = []; // what was said in this call
+    this.said = []; // what the AI said in the last seconds
     this.alive = true;
   }
 
@@ -27,11 +35,27 @@ class Phone {
     this.volume = this.audio.createGain();
     this.volume.connect(this.audio.destination);
     this.audio.resume();
+    this.ear = new AudioContext({ sampleRate: 16000 }); // the ears of my PC want 16,000 numbers a second
+    this.ear.resume();
     this.mic = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     if (!this.alive) return this.hangUp();
     await this.connect();
+    if (!this.alive) return this.hangUp();
+    this.pcEars = await this.askForEars();
+    if (!this.alive) return this.hangUp();
+    if (this.pcEars) {
+      await this.ear.audioWorklet.addModule("ear.js");
+      if (!this.alive) return this.hangUp();
+      const ear = new AudioWorkletNode(this.ear, "ear", { numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+      ear.port.onmessage = ({ data }) => {
+        if (this.socket.readyState === 1 && this.socket.bufferedAmount < 320000) this.socket.send(data);
+      };
+      this.ear.createMediaStreamSource(this.mic).connect(ear);
+      return this.on.status("🎙️ Listening. Just talk.");
+    }
+    if (this.on.dictated || !this.Recognition) throw new Error("no ears");
     this.meter = this.audio.createAnalyser();
     this.meter.fftSize = 1024;
     this.audio.createMediaStreamSource(this.mic).connect(this.meter);
@@ -49,16 +73,104 @@ class Phone {
       socket.onopen = () => { clearTimeout(slow); ready(); };
       socket.onerror = () => { clearTimeout(slow); failed(new Error("no connection")); };
       socket.onmessage = (event) => this.receive(JSON.parse(event.data));
-      socket.onclose = () => { if (this.alive && socket === this.socket) this.closed(); };
+      socket.onclose = (event) => { if (this.alive && socket === this.socket) this.closed(event.code); };
     });
   }
-  closed() {
+  askForEars() {
+    return new Promise((ready) => {
+      this.earsAnswer = ready;
+      this.socket.send(JSON.stringify({ type: "listen", ticket: this.line.ticket }));
+      setTimeout(() => ready(false), 3000);
+    });
+  }
+  async callAgain() {
+    // The internet line broke. Call again, so the conversation does not stop in the middle
+    this.on.status("The line broke. Calling again...");
+    for (const wait of [300, 1000, 2000, 4000]) {
+      await new Promise((done) => setTimeout(done, wait));
+      if (!this.alive) return;
+      try {
+        await this.connect();
+        if (!(await this.askForEars())) continue;
+      } catch { continue; }
+      if (!this.alive) return this.socket.close();
+      this.calling = false;
+      if (this.busy && !this.text) { this.busy = false; return this.ask(this.question); }
+      if (this.busy) this.interrupt();
+      return this.on.status("🎙️ I am back. Just talk.");
+    }
+    this.end("The connection to the AI was lost. Press Talk to try again.");
+  }
+  closed(code) {
+    if (this.pcEars) {
+      if (code === 4000) return this.end("Nobody talked for 5 minutes, so I stopped listening. Press Talk to start again.");
+      if (code === 1008) return this.end("This call was open for a long time. Press Talk to start again.");
+      if (!this.calling) { this.calling = true; this.callAgain(); }
+      return;
+    }
     // After some minutes of silence my PC hangs up. Then we simply call again with the next question
     this.offline = true;
     if (this.busy) this.end("The connection to the AI was lost. Press Talk to try again.");
   }
 
-  // ----- your side -----
+  // ----- your side, when my PC listens -----
+  voiceStarts() {
+    this.cutIn = false;
+    // Only a voice that starts while the AI speaks can be its echo. Later you may repeat its words
+    this.maybeEcho = this.speaking() || (this.saidEnd && performance.now() - this.saidEnd < 800);
+  }
+  withoutEcho(text) {
+    // Take away every run of 2 or more words that the AI just said, for example "the library is the hottest"
+    if (!this.maybeEcho) return text;
+    const said = ` ${wordsOf(this.said.map((s) => s.text).join(" ")).join(" ")} `;
+    const mine = text.split(/\s+/).filter((word) => wordsOf(word).length);
+    const plain = mine.map((word) => wordsOf(word)[0]);
+    const echo = plain.map((word, i) => [i - 1, i].some((from) => plain[from] && plain[from + 1] && said.includes(` ${plain[from]} ${plain[from + 1]} `)));
+    if (mine.length === 1 && !STOP_WORDS.test(text) && said.includes(` ${plain[0]} `)) return "";
+    const left = mine.filter((_, i) => !echo[i]);
+    // One or two words that were understood a bit differently do not make it your sentence
+    if (left.length < 0.4 * mine.length) return "";
+    return mine.slice(echo.indexOf(false)).join(" ");
+  }
+  heardByPc({ text, done }) {
+    const words = this.withoutEcho(text);
+    if (this.on.dictated) {
+      if (done) { this.on.dictated(words); this.finished?.(); } else this.on.words(words);
+      return;
+    }
+    const answering = this.speaking() || (this.busy && this.firstSound !== null);
+    if (answering) {
+      const enough = STOP_WORDS.test(words) || (wordsOf(words).length >= 2 && !NODDING.test(words));
+      if (!enough) return;
+      this.interrupt();
+      this.cutIn = true;
+    } else if (this.busy && !NOTHING.test(words)) {
+      // You go on talking before the answer has started: wait, and make one question of both parts
+      this.firstPart = this.question;
+      this.socket.send(JSON.stringify({ type: "stop" }));
+      this.n += 1;
+      this.busy = false;
+      this.text = "";
+      this.on.status("🎙️ I am listening.");
+    }
+    if (!done) return this.on.words([this.firstPart, words].filter(Boolean).join(" "));
+    this.on.words("");
+    const first = this.firstPart;
+    this.firstPart = "";
+    if (this.cutIn && STOP_WORDS.test(words) && wordsOf(words).length <= 2) return this.on.status("🎙️ Listening. Just talk.");
+    if (!NOTHING.test(words) || first) this.ask([first, words].filter(Boolean).join(" "));
+  }
+  lastWordsPlease() {
+    // The button was pressed: ask for the last words, but do not wait forever
+    return new Promise((ready) => {
+      this.finished = ready;
+      setTimeout(ready, 4000);
+      if (this.socket?.readyState !== 1) return ready();
+      this.socket.send(JSON.stringify({ type: "finish" }));
+    });
+  }
+
+  // ----- your side, when the browser listens -----
   listen() {
     const ears = (this.ears = new this.Recognition());
     ears.lang = this.language;
@@ -92,9 +204,8 @@ class Phone {
 
   isEcho(words) {
     if (!this.saying) return false;
-    const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
-    const said = new Set(plain(this.saying));
-    const mine = plain(words);
+    const said = new Set(wordsOf(this.saying));
+    const mine = wordsOf(words);
     return mine.filter((w) => said.has(w)).length >= 0.6 * mine.length;
   }
 
@@ -137,6 +248,7 @@ class Phone {
     }
   }
   forget() {
+    if (this.pcEars) return this.on.words("");
     this.used = this.results || 0;
     this.words = this.before = "";
     this.on.words("");
@@ -164,7 +276,7 @@ class Phone {
       try { await this.connect(); this.offline = false; }
       catch { return this.end("The AI is not reachable just now. You can still type."); }
     }
-    if (!this.alive || n !== this.n) return;
+    if (!this.alive || n !== this.n || this.calling) return; // calling: callAgain() asks it later
     const { ticket } = this.line;
     this.socket.send(JSON.stringify({ type: "ask", n, text, ticket, history: this.turns.slice(-8) }));
   }
@@ -180,6 +292,9 @@ class Phone {
 
   // ----- the AI's side -----
   receive(message) {
+    if (message.type === "ears") return this.earsAnswer(message.on);
+    if (message.type === "voice") return this.voiceStarts();
+    if (message.type === "heard") return this.heardByPc(message);
     if (message.n !== this.n) return;
     if (message.type === "text") { this.text = message.text; this.on.answer(this.question, message.text); }
     if (message.type === "say") this.play(message);
@@ -205,6 +320,8 @@ class Phone {
       this.on.status(`🔊 Speaking. Interrupt me any time. (started after ${(this.firstSound / 1000).toFixed(1)} s)`);
     }
     const piece = { text };
+    const now = performance.now();
+    this.said = [...this.said.filter((s) => now - s.at < 60000), { text, at: now }];
     const done = () => {
       if (!this.playing.includes(piece)) return;
       this.playing = this.playing.filter((p) => p !== piece);
@@ -252,6 +369,7 @@ class Phone {
     ears?.abort();
     this.mic?.getTracks().forEach((track) => track.stop()); // the red microphone light goes off
     this.socket?.close();
-    this.audio?.close();
+    if (this.audio?.state !== "closed") this.audio?.close();
+    if (this.ear?.state !== "closed") this.ear?.close();
   }
 }
