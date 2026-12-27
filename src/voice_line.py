@@ -7,20 +7,17 @@ It is "full duplex", like a real phone: both sides can send at the same time. So
              (sentence 2 is being written and spoken in the meantime)
 
 The ears are in ears.py. Without them the browser listens itself, and sends words.
-The voice is Kokoro, a small open model (92 MB). It runs on the processor, because the graphics card is full with
-the big model. home_ai.py downloads it once.
+The voices are in voices.py.
 """
 
 import asyncio
 import base64
 import json
-import os
 import threading
 import time
 from datetime import datetime
 
 import httpx
-import numpy as np
 import ollama
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -28,15 +25,10 @@ import ask
 import ears
 import twin_tools
 import voice_ticket
-from ears import FOLDER, Listener, download
+import voices
+from ears import Listener
 from speech_text import Sentences
 
-FILES = {
-    "kokoro-v1.0.int8.onnx": 92361271,  # name: size in bytes, to notice a broken download
-    "voices-v1.0.bin": 28214398,
-}
-FROM = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-VOICE = os.environ.get("TWIN_VOICE", "bm_george")  # a calm British man. Others: af_heart, bf_emma, am_michael
 LONGEST_QUESTION = 1000  # letters
 MOST_CALLS = 5  # browsers connected at the same time
 SILENT_FOR = 300  # seconds in which nobody talks, then we hang up
@@ -47,7 +39,6 @@ SHORT = (
     "No lists, tables, headings, symbols or emojis. The question comes from speech "
     "recognition, so a word can be wrong: use the most likely meaning."
 )
-_voice = None
 _calls = 0
 
 
@@ -55,34 +46,11 @@ class Interrupted(Exception):
     """The visitor started to speak, or hung up."""
 
 
-def load_voice():
-    """Download the voice if needed (once), and warm it up. Without it the browser's own voice is used."""
-    global _voice
-    try:
-        from kokoro_onnx import Kokoro
-    except ImportError:
-        print("The natural voice is not installed. Start me with:  uv run --group voice python src/home_ai.py")
-        return False
-    try:
-        for name, size in FILES.items():
-            download(FROM + name, FOLDER / name, size)
-    except (httpx.HTTPError, OSError) as error:
-        print(f"Could not download the voice ({error!r}). Start me again to try again.")
-        return False
-    _voice = Kokoro(str(FOLDER / "kokoro-v1.0.int8.onnx"), str(FOLDER / "voices-v1.0.bin"))
-    started = time.monotonic()
-    seconds = len(sound("Hello, I am ready to talk with you.")) / 2 / 24000
-    print(f"The voice is ready. It speaks {seconds / (time.monotonic() - started):.1f} times faster than real time.")
-    return True
+def packed(raw, rate):
+    return {"sound": base64.b64encode(raw).decode(), "rate": rate}
 
 
-def sound(text):
-    """Text -> sound, as 16-bit numbers, 24,000 of them for each second."""
-    samples, _ = _voice.create(text, voice=VOICE, lang="en-gb" if VOICE.startswith("b") else "en-us")
-    return (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
-
-
-def answer_aloud(question, history, facts, send, stop):
+def answer_aloud(question, history, facts, send, stop, voice=None):
     """One turn. Runs in its own thread. The AI writes, and a second thread speaks each sentence that is complete."""
     started = time.monotonic()
     timing = {}
@@ -98,11 +66,11 @@ def answer_aloud(question, history, facts, send, stop):
                 if stop.is_set() or not waiting:
                     return
                 text = waiting.pop(0)
-            pcm = base64.b64encode(sound(text)).decode() if _voice else None  # None: the browser's own voice speaks
+            pcm = packed(*voices.sound(text, voice)) if voice else {"sound": None}  # None: the browser speaks itself
             if stop.is_set():
                 return
             timing.setdefault("voice", time.monotonic() - started)
-            send({"type": "say", "text": text, "sound": pcm})
+            send({"type": "say", "text": text} | pcm)
 
     def speak(texts):
         with news:
@@ -130,8 +98,8 @@ def answer_aloud(question, history, facts, send, stop):
     twin_tools.API_URL = facts["api"]
     twin_tools.nothing_changes = facts["demo"]
     at = datetime.fromisoformat(facts["at"]) if facts["at"] else None
-    voice = threading.Thread(target=speaker, daemon=True)
-    voice.start()
+    mouth = threading.Thread(target=speaker, daemon=True)
+    mouth.start()
     try:
         result = ask.ask(question, history, at=at, on_step=on_step, on_text=on_text, extra_rules=SHORT)
         speak(sentences.new(result["answer"], finished=True))
@@ -139,7 +107,7 @@ def answer_aloud(question, history, facts, send, stop):
         with news:
             finished = True
             news.notify()
-    voice.join()
+    mouth.join()
     if stop.is_set():
         raise Interrupted
     print("Voice: " + ", ".join(f"first {k} after {v:.1f} s" for k, v in timing.items()))
@@ -174,7 +142,7 @@ async def call(browser: WebSocket, key, card):
             message = await post.get()
             await browser.send_text(json.dumps(message))
 
-    async def one_turn(number, question, history, facts, stop):
+    async def one_turn(number, question, history, facts, stop, voice):
         def send(message):
             if not stop.is_set():
                 loop.call_soon_threadsafe(post.put_nowait, message | {"n": number})
@@ -184,7 +152,7 @@ async def call(browser: WebSocket, key, card):
                 if stop.is_set():
                     return
                 # shield: when the visitor hangs up, the thread must have stopped before the next one gets the card
-                work = asyncio.create_task(asyncio.to_thread(answer_aloud, question, history, facts, send, stop))
+                work = asyncio.create_task(asyncio.to_thread(answer_aloud, question, history, facts, send, stop, voice))
                 try:
                     result = await asyncio.shield(work)
                 except asyncio.CancelledError:
@@ -224,7 +192,7 @@ async def call(browser: WebSocket, key, card):
                 stop.set()  # a new question also ends the old answer
             if message.get("type") == "finish" and listener:
                 await listener.finish()
-            if message.get("type") not in ("ask", "listen"):
+            if message.get("type") not in ("ask", "listen", "example"):
                 continue
             facts = voice_ticket.read(message.get("ticket"), key)
             if not facts:
@@ -235,11 +203,17 @@ async def call(browser: WebSocket, key, card):
                     listener = Listener(post.put_nowait)
                 post.put_nowait({"type": "ears", "on": bool(listener)})
                 continue
+            voice = voices.pick(message.get("voice"))
+            if message["type"] == "example":  # the visitor wants to hear this voice first
+                if voice:
+                    raw_sound = await asyncio.to_thread(voices.example, voice)
+                    post.put_nowait({"type": "example"} | packed(*raw_sound))
+                continue
             question = str(message.get("text", "")).strip()[:LONGEST_QUESTION]
             if question:
                 stop = threading.Event()
                 turn = asyncio.create_task(
-                    one_turn(message.get("n"), question, tidy_history(message.get("history")), facts, stop)
+                    one_turn(message.get("n"), question, tidy_history(message.get("history")), facts, stop, voice)
                 )
     except (WebSocketDisconnect, TimeoutError, ValueError, RuntimeError):
         pass

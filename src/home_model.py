@@ -18,7 +18,7 @@ import voice_ticket
 KEY_FILE = Path(__file__).resolve().parent.parent / ".home_ai_key"
 HERE = "http://localhost:8100"
 REMEMBER = 30  # seconds before we ask the PC again if it is awake
-_known = {"until": 0.0, "awake": False}
+_known = {"until": 0.0, "awake": False, "voices": []}
 _lock = Lock()
 
 
@@ -37,6 +37,14 @@ def _url():
     return os.environ["HOME_AI_URL"].strip().rstrip("/")
 
 
+def _voices(answer):
+    """The voices of the PC. An older program on the PC does not send them."""
+    try:
+        return answer.json().get("voices", [])
+    except ValueError:
+        return []
+
+
 def is_awake():
     """Is the PC on, with the door open? Shared by all visitors, so a PC that is off is not asked all the time."""
     if not is_set():
@@ -48,6 +56,8 @@ def is_awake():
                 if not answer.is_success:  # the owner sees the reason in the app's log
                     print(f"My own AI said: {answer.status_code} {answer.text[:200]}")
                 awake = answer.is_success
+                if awake:
+                    _known["voices"] = _voices(answer)
             except httpx.HTTPError as error:
                 print(f"My own AI is not reachable: {error!r}")
                 awake = False
@@ -61,22 +71,29 @@ def look_again():
 
 
 def voice_line(**facts):
-    """The address of the direct voice line and a signed ticket for it, or None (src/voice_line.py)."""
+    """The address of the direct voice line and a signed ticket for it, or None (src/voice_line.py).
+    With "voices", the voices that the PC can speak with."""
     if is_set():
         return {
             "url": _url().replace("http", "ws", 1) + "/voice",
             "ticket": voice_ticket.make(os.environ["HOME_AI_KEY"].strip(), **facts),
+            "voices": _known["voices"],
         }
     # On the PC itself, the key is in a file and the door is next to us
     if not KEY_FILE.exists():
         return None
     try:
         key = KEY_FILE.read_text(encoding="utf-8").strip()
-        if not httpx.get(f"{HERE}/health", headers={"Authorization": f"Bearer {key}"}, timeout=2).is_success:
+        answer = httpx.get(f"{HERE}/health", headers={"Authorization": f"Bearer {key}"}, timeout=2)
+        if not answer.is_success:
             return None
     except httpx.HTTPError:
         return None
-    return {"url": HERE.replace("http", "ws", 1) + "/voice", "ticket": voice_ticket.make(key, **facts)}
+    return {
+        "url": HERE.replace("http", "ws", 1) + "/voice",
+        "ticket": voice_ticket.make(key, **facts),
+        "voices": _voices(answer),
+    }
 
 
 def client():

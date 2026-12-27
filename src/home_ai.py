@@ -35,6 +35,7 @@ from fastapi.responses import StreamingResponse
 import ask
 import ears
 import voice_line
+import voices
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY_FILE = ROOT / ".home_ai_key"  # in .gitignore, so it never goes to GitHub
@@ -104,7 +105,7 @@ async def health():
         raise HTTPException(503, "Ollama is not running") from error
     if MODEL not in [m["name"] for m in tags.get("models", [])]:
         raise HTTPException(503, f"The model {MODEL} is not downloaded")
-    return {"status": "ok", "model": MODEL, "waiting": _inside}
+    return {"status": "ok", "model": MODEL, "waiting": _inside, "voices": voices.menu()}
 
 
 @app.post("/api/chat", dependencies=[Depends(check_key)])
@@ -222,7 +223,7 @@ if __name__ == "__main__":
     ours = start_ollama()
     try:
         load_model()
-        voice_line.load_voice()
+        voices.load_voices()
         ears.load_ears()
         read_rules()
         my_key()

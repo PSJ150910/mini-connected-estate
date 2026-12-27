@@ -148,7 +148,7 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 
 **Barge-in** means interrupting. The microphone stays open while the AI speaks. When it hears a voice it speaks softer, and when it hears real words it stops. Its own voice must not count: the browser removes the echo, and words that the AI is just saying are ignored.
 
-**The voice** is Kokoro, a free open model of 92 MB. To choose another one: `TWIN_VOICE=af_heart uv run --group voice python src/home_ai.py`. Others are `bf_emma` and `am_michael`.
+**The voice** was Kokoro's "George" at first. Now there is a menu, see section 8.
 
 **Tickets.** The browser talks to my PC directly, but may never see the secret key, because every visitor can read what is in a browser. So the website signs a ticket that works for 15 minutes and only for talking (`src/voice_ticket.py`).
 
@@ -197,7 +197,25 @@ uv run --group voice python src/home_ai.py
 ```
 The first start downloads 0.9 GB and unpacks it. It must say "The ears are ready". Restart the dashboard too, and reload the page.
 
-### 8. How to check it works
+### 8. A menu of voices
+
+George did not sound convincing. The makers of Kokoro give each voice [a school grade](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), and George has only a C. "Heart" has an A, so it is the new standard voice.
+
+Under the chat box I can now choose a voice, and press ▶ to hear it. The browser remembers my choice.
+
+| Voices | From | Good to know |
+|---|---|---|
+| Heart, Bella, Emma, Michael, Fenrir, George, Alpha, Omega | Kokoro, on my PC | Free (Apache licence). Alpha and Omega are Hindi voices that speak English |
+| 10 more, for example "Man, warm storyteller" | Supertonic 3, on my PC | Free (OpenRAIL licence, it forbids harmful use). About twice as fast as Kokoro |
+| The voices of the browser | Microsoft Edge has natural Indian ones, such as Neerja and Prabhat | Free, but the text of the answer goes to Microsoft |
+
+**What I looked at but did not take:** Pocket TTS sounds good on paper and can copy a voice from a short recording. It was slower in our test, and the example recordings I could get had no clear licence. Chatterbox and Qwen3-TTS want the graphics card, which is full. Copying the voice of a real person needs that person's permission.
+
+**Quantization** means making a model smaller by rounding its numbers. I used the small Kokoro (92 MB) because I thought it was faster. We measured it: the full one (326 MB) is just as fast, so it took its place. The program deletes the old file.
+
+**To change the standard voice for everybody:** `TWIN_VOICE=m5 uv run --group voice python src/home_ai.py`. The ids are in `src/voices.py`.
+
+### 9. How to check it works
 
 | Check | Result |
 |---|---|
@@ -207,9 +225,10 @@ The first start downloads 0.9 GB and unpacks it. It must say "The ears are ready
 | Talking on the direct line, with the real Kokoro voice, a pretend microphone and a pretend AI | The first sound came 0.8 to 1.4 seconds after the question was sent. Interrupting stopped the voice at once |
 | `uv run python -m pytest tests/test_ears.py`: pauses, clicks, long talks, the button | 10 of 10 pass |
 | Computer-made voices (two of them Hindi voices speaking English) through the real ears | A pause of 1.5 seconds in the middle, a noisy room and a talk of 18 seconds came out as one complete question. Typing sounds were ignored. A few short words came out wrong ("hottest" as "hardest" in one run). Real people still need a test |
+| All 18 voices say one sentence, and the ears write it down | 18 of 18 were understood. Whether they sound nice, only a person can judge |
 | Speed on my graphics card | (we fill this in) |
 
-### 9. What broke and how we fixed it
+### 10. What broke and how we fixed it
 
 | Problem | Cause | Fix |
 |---|---|---|
@@ -217,6 +236,6 @@ The first start downloads 0.9 GB and unpacks it. It must say "The ears are ready
 | New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
 | The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
 
-### 10. New files
+### 11. New files
 
-`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. For the ears: `src/ears.py`, `dashboard/voice/frontend/ear.js`, `tests/test_ears.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.
+`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. For the ears: `src/ears.py`, `dashboard/voice/frontend/ear.js`, `tests/test_ears.py`. For the voice menu: `src/voices.py`, `dashboard/voice/frontend/voices.js`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.

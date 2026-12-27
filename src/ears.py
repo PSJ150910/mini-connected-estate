@@ -77,6 +77,23 @@ def download(address, path, size):
     part.replace(path)
 
 
+def download_box(address, name, size):
+    """The same for a packed folder (.tar.bz2). The packed file is deleted afterwards. Gives back the folder."""
+    home = FOLDER / name
+    if not (home / "complete").exists():
+        packed = FOLDER / f"{name}.tar.bz2"
+        download(address, packed, size)
+        print(f"Unpacking {name}. This can take a minute or two...")
+        try:
+            with tarfile.open(packed) as box:
+                box.extractall(FOLDER, filter="data")
+        except (tarfile.TarError, EOFError) as error:
+            raise OSError(f"{packed.name} is broken") from error
+        (home / "complete").touch()
+        packed.unlink()
+    return home
+
+
 def load_ears():
     """Download the three models if needed (once), and warm them up. Without them the browser listens, as before."""
     global _silero, _smart_turn, _writer
@@ -89,16 +106,8 @@ def load_ears():
     try:
         for name, (address, size) in SMALL_FILES.items():
             download(address, FOLDER / name, size)
-        home = FOLDER / WRITER
-        if not (home / "complete").exists():
-            packed = FOLDER / f"{WRITER}.tar.bz2"
-            download(WRITER_FROM, packed, WRITER_SIZE)
-            print("Unpacking the ears. This takes a minute or two...")
-            with tarfile.open(packed) as box:
-                box.extractall(FOLDER, filter="data")
-            (home / "complete").touch()
-            packed.unlink()
-    except (httpx.HTTPError, tarfile.TarError, EOFError, OSError) as error:
+        home = download_box(WRITER_FROM, WRITER, WRITER_SIZE)
+    except (httpx.HTTPError, OSError) as error:
         print(f"Could not download the ears ({error!r}). The browser listens. Start me again to try again.")
         return False
     one = onnxruntime.SessionOptions()

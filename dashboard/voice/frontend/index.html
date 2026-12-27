@@ -17,7 +17,13 @@
       button:disabled { opacity: 0.45; cursor: default; }
       button.on { background: #dc3c3d; color: #fff; }
       #send { background: var(--main, #257de0); color: #fff; }
-      #note { min-height: 20px; margin: 4px 8px 0; font-size: 13px; line-height: 20px; color: inherit; opacity: 0.8; }
+      #below { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 4px 8px 0; }
+      #choice { display: flex; gap: 6px; }
+      #choice[hidden] { display: none; }
+      #choice select, #hear { height: 32px; border: 1px solid #c2c2c2; border-radius: 8px; font-size: 13px;
+        background: var(--box, #fff); color: inherit; }
+      #choice select { width: 230px; font-family: inherit; padding: 0 6px; }
+      #note { flex: 1 1 200px; min-height: 20px; font-size: 13px; line-height: 20px; color: inherit; opacity: 0.8; }
       #live { margin-bottom: 6px; padding: 10px 12px; border-radius: 12px; background: #e9edf2; color: #191919;
         max-height: 180px; overflow-y: auto; line-height: 22px; font-size: 15px; }
       #asked { font-weight: 600; }
@@ -33,7 +39,14 @@
       <button id="talk" title="Talk: speak, and hear the answer" aria-label="Talk with the assistant">🗣️ <span>Talk</span></button>
       <button id="send" title="Send" aria-label="Send">➤</button>
     </div>
-    <div id="note" role="status" aria-live="polite"></div>
+    <div id="below">
+      <div id="note" role="status" aria-live="polite"></div>
+      <div id="choice" hidden>
+        <select id="voice" aria-label="Voice of the assistant" title="Voice of the assistant"></select>
+        <button id="hear" title="Hear this voice" aria-label="Hear this voice">▶ Hear</button>
+      </div>
+    </div>
+    <script src="voices.js"></script>
     <script src="phone.js"></script>
     <script src="chat_bar.js"></script>
   </body>

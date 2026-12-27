@@ -86,21 +86,20 @@ function speak(text, onDone) {
   voice.cancel();
   // Short pieces: some browsers stop in the middle of a long text
   const pieces = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$|[.!?])/g) || [];
-  const voices = voice.getVoices();
-  const chosen = voices.find((v) => v.lang.replace("_", "-") === LANGUAGE) || voices.find((v) => v.lang.startsWith("en"));
   const next = () => {
     if (mode !== "talk") return;
     const piece = pieces.shift();
     if (!piece) return onDone();
     const words = new SpeechSynthesisUtterance(piece.trim());
-    words.lang = LANGUAGE;
-    if (chosen) words.voice = chosen;
+    dress(words, LANGUAGE);
     words.onend = next;
     words.onerror = (event) => { if (!["canceled", "interrupted"].includes(event.error)) onDone(); };
     voice.speak(words);
   };
   next();
 }
+
+$("hear").onclick = () => hearExample(line, LANGUAGE, say);
 
 // ----- the three ways to ask -----
 function setMode(next, message = "") {
@@ -117,6 +116,8 @@ function setMode(next, message = "") {
   talk.classList.toggle("on", mode === "talk");
   talk.innerHTML = mode === "talk" ? "■ <span>Stop</span>" : "🗣️ <span>Talk</span>";
   mic.disabled = mode === "talk";
+  $("hear").disabled = mode !== "type";
+  stopExample();
   say(message);
 }
 
@@ -274,6 +275,7 @@ window.addEventListener("message", (event) => {
   }
   line = args.line;
   history = args.history || [];
+  showVoices(line);
   if (phone && line) phone.line = line; // a fresh ticket
   const answer = args.speak;
   if (answer && answer.n !== spokenN) {

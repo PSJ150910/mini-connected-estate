@@ -278,7 +278,7 @@ class Phone {
     }
     if (!this.alive || n !== this.n || this.calling) return; // calling: callAgain() asks it later
     const { ticket } = this.line;
-    this.socket.send(JSON.stringify({ type: "ask", n, text, ticket, history: this.turns.slice(-8) }));
+    this.socket.send(JSON.stringify({ type: "ask", n, text, ticket, voice: chosenForPc(), history: this.turns.slice(-8) }));
   }
 
   interrupt() {
@@ -314,7 +314,7 @@ class Phone {
   }
 
   speaking() { return this.playing.length > 0; }
-  play({ text, sound }) {
+  play({ text, sound, rate }) {
     if (this.firstSound === null) {
       this.firstSound = performance.now() - this.askedAt;
       this.on.status(`🔊 Speaking. Interrupt me any time. (started after ${(this.firstSound / 1000).toFixed(1)} s)`);
@@ -329,10 +329,7 @@ class Phone {
       if (!this.playing.length) { this.saidEnd = performance.now(); this.volume.gain.value = 1; if (!this.busy) this.on.status("🎙️ Your turn."); }
     };
     if (sound) {
-      const bytes = Uint8Array.from(atob(sound), (c) => c.charCodeAt(0));
-      const numbers = Float32Array.from(new Int16Array(bytes.buffer), (x) => x / 32768);
-      const buffer = this.audio.createBuffer(1, numbers.length, 24000);
-      buffer.copyToChannel(numbers, 0);
+      const buffer = toBuffer(this.audio, sound, rate);
       const player = this.audio.createBufferSource();
       player.buffer = buffer;
       player.connect(this.volume);
@@ -343,7 +340,7 @@ class Phone {
       piece.stop = () => player.stop();
     } else { // no natural voice on the PC: use the browser's own
       const words = new SpeechSynthesisUtterance(text);
-      words.lang = this.language;
+      dress(words, this.language);
       words.onend = words.onerror = done;
       window.speechSynthesis.speak(words);
       piece.stop = () => window.speechSynthesis.cancel();

@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import home_ai
 import voice_line
 import voice_ticket
+import voices
 from speech_text import Sentences
 
 FACTS = {"api": "http://api", "demo": True, "at": "2026-03-18T11:00:00+00:00"}
@@ -76,8 +78,9 @@ def test_tickets(monkeypatch):
 def line(tmp_path, monkeypatch):
     """The door with a pretend AI. The words "long story" make it write until somebody stops it."""
     monkeypatch.setattr(home_ai, "KEY_FILE", tmp_path / "key")
-    monkeypatch.setattr(voice_line, "_voice", object())
-    monkeypatch.setattr(voice_line, "sound", lambda text: text.encode())
+    monkeypatch.setattr(voices, "_models", {"kokoro": None, "supertonic": None})
+    monkeypatch.setattr(voices, "sound", lambda text, voice: (f"{voice}: {text}".encode(), 24000))
+    monkeypatch.setattr(voices, "_examples", {})
     seen = {"stopped": threading.Event(), "asked": []}
 
     def ask(question, history, at, on_step, on_text, extra_rules):
@@ -116,7 +119,7 @@ def test_it_speaks_sentence_by_sentence(line):
         messages = until_done(call)
         said = [m for m in messages if m["type"] == "say"]
         assert [m["text"] for m in said] == ["Let me check.", "Sentence 0.", "Sentence 1."]
-        assert base64.b64decode(said[1]["sound"]) == b"Sentence 0."
+        assert base64.b64decode(said[1]["sound"]) == b"heart: Sentence 0."
         assert messages[-1]["result"]["answer"].startswith("Sentence 0.") and messages[-1]["n"] == 1
 
 
@@ -185,3 +188,38 @@ def test_the_browser_can_send_its_sound(line, monkeypatch):
         with pytest.raises(WebSocketDisconnect) as end:
             call.receive_json()
         assert end.value.code == 4000
+
+
+def test_the_visitor_chooses_the_voice(line):
+    def said(voice):
+        call.send_json({"type": "ask", "n": 1, "text": "Hello", "ticket": line.ticket, "voice": voice})
+        return next(m["sound"] for m in until_done(call) if m["type"] == "say")
+
+    with line.websocket_connect("/voice") as call:
+        assert base64.b64decode(said("m5")).startswith(b"m5: ")
+        assert base64.b64decode(said("../secret")).startswith(b"heart: ")  # unknown: the standard voice
+        assert base64.b64decode(said(["a list"])).startswith(b"heart: ")
+        assert said("browser") is None  # the browser speaks itself
+        call.send_json({"type": "example", "voice": "emma", "ticket": line.ticket})
+        example = call.receive_json()
+        assert example["rate"] == 24000 and base64.b64decode(example["sound"]).startswith(b"emma: Hello!")
+
+
+def test_the_menu_shows_only_voices_that_are_loaded(monkeypatch):
+    monkeypatch.setattr(voices, "_models", {})
+    assert voices.menu() == [] and voices.pick("heart") is None
+    monkeypatch.setattr(voices, "_models", {"supertonic": None})
+    assert len(voices.menu()) == 10 and voices.pick("heart") == "f1"
+    monkeypatch.setattr(voices, "_models", {"supertonic": None, "kokoro": None})
+    monkeypatch.setattr(voices, "FIRST", "m5")
+    assert voices.menu()[0]["id"] == "m5"
+
+
+def test_all_voices_are_equally_loud(monkeypatch):
+    quiet = np.sin(np.arange(24000) / 20) * 0.02
+    monkeypatch.setattr(voices, "_models", {"kokoro": lambda text, name: (quiet, 24000)})
+    raw, rate = voices.sound("Hello", "heart")
+    loud = np.frombuffer(raw, "<i2") / 32768
+    assert rate == 24000 and np.sqrt(np.mean(loud**2)) == pytest.approx(voices.LOUDNESS, rel=0.02)
+    monkeypatch.setattr(voices, "_models", {"kokoro": lambda text, name: (np.zeros(0), 24000)})
+    assert voices.sound("", "heart") == (b"", 24000)

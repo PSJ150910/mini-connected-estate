@@ -244,7 +244,9 @@ with st.expander("🔒 Privacy, and how to use the microphone"):
             "website gets only the text.\n"
         )
         + ("- Your questions are answered on the project owner's own PC, not by an AI company.\n" if OWN_AI else "")
-        + "- Do not share personal information. AI can make mistakes."
+        + "- **Voice:** choose one under the box, and press ▶ to hear it. Voices marked *online* belong to your browser, "
+        "and its maker (for example Microsoft) gets the text of the answer to read it aloud.\n"
+        "- Do not share personal information. AI can make mistakes."
     )
 st.session_state.setdefault("chat", [])
 
