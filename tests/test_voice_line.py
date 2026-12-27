@@ -20,7 +20,7 @@ import home_ai
 import voice_line
 import voice_ticket
 import voices
-from speech_text import Sentences
+from speech_text import Sentences, without_name
 
 FACTS = {"api": "http://api", "demo": True, "at": "2026-03-18T11:00:00+00:00"}
 
@@ -54,6 +54,13 @@ def test_sentences_are_ready_as_soon_as_possible(answer, sentences):
 def test_a_very_long_answer_is_cut():
     spoken = feed("This is one sentence. " * 100)
     assert spoken[-1] == "The rest is on the screen." and len(" ".join(spoken)) < 1600
+
+
+def test_the_name_is_not_part_of_the_question():
+    assert without_name("Hey Nova which room is the hottest") == "which room is the hottest"
+    assert without_name("Hey Nova!") == "Hello"
+    assert without_name("Who is Hey Nova?") == "Who is Hey Nova?"
+    assert without_name("Hello, which room is hot?") == "Hello, which room is hot?"
 
 
 def test_a_changed_answer_is_noticed():

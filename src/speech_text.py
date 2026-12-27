@@ -1,5 +1,6 @@
 """TEXT FOR THE EAR: make a written answer pleasant to hear, and cut it into sentences (Module 11)."""
 
+import os
 import re
 
 LONGEST_SPEECH = 1500  # letters, about a minute and a half. Nobody wants to listen to a whole page
@@ -10,6 +11,15 @@ END = re.compile(r"[.!?][\"')*]*\s+|\n+")
 SHORT_WORDS = re.compile(
     r"(?:\b(?:Mr|Mrs|Ms|Dr|St|No|vs|approx|e\.g|i\.e)|^\s*\d+|\n\s*\d+)\.\s*$"
 )  # not a sentence end
+
+NAME = os.environ.get("TWIN_NAME", "Nova")  # "Hey Nova" wakes it up. A new name: test it, not every name is heard well
+CALL = re.compile(rf"(?:\b(?:hey|hay|hi|hello|ok|okay)\b[\s,.!]*|^\W*){re.escape(NAME)}\b[\s,.!?]*", re.IGNORECASE)
+
+
+def without_name(text):
+    """Take "Hey Nova" away from the start of a question that did not come over the voice line."""
+    called = CALL.match(text.strip())
+    return (text.strip()[called.end() :] or "Hello") if called else text
 
 
 def to_speech(markdown):

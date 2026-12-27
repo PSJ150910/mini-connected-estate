@@ -26,6 +26,8 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from speech_text import CALL
+
 FOLDER = Path(__file__).resolve().parent.parent / "data" / "processed" / "voice"
 PIPECAT = "https://raw.githubusercontent.com/pipecat-ai/pipecat/v1.19.0/src/pipecat/audio/"
 SMALL_FILES = {  # name: (address, size in bytes)
@@ -36,8 +38,6 @@ WRITER = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 WRITER_FROM = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{WRITER}.tar.bz2"
 WRITER_SIZE = 482423982
 OLD_WRITER = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"  # the one from before. It is deleted, to save 1 GB
-NAME = os.environ.get("TWIN_NAME", "Nova")  # "Hey Nova" wakes it up. A new name: test it, not every name is heard well
-CALL = re.compile(rf"(?:\b(?:hey|hay|hi|hello|ok|okay)\b[\s,.!]*|^\W*){re.escape(NAME)}\b[\s,.!?]*", re.IGNORECASE)
 
 RATE = 16000  # numbers per second of sound
 STEP = 512  # we look at the sound in steps of 32 ms
