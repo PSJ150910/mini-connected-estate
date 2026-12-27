@@ -27,7 +27,7 @@ import twin_tools
 import voice_ticket
 import voices
 from ears import Listener
-from speech_text import Sentences
+from speech_text import NAME, Sentences
 
 LONGEST_QUESTION = 1000  # letters
 MOST_CALLS = 10  # browsers connected at the same time
@@ -205,7 +205,7 @@ async def call(browser: WebSocket, key, card):
             if message["type"] == "listen":  # the browser asks: can you listen for me?
                 if ears.ready() and not listener:
                     listener = Listener(post.put_nowait, message.get("named") is True, message.get("awake") is True)
-                post.put_nowait({"type": "ears", "on": bool(listener), "name": ears.NAME})
+                post.put_nowait({"type": "ears", "on": bool(listener), "name": NAME})
                 continue
             voice = voices.pick(message.get("voice"))
             if message["type"] == "example":  # the visitor wants to hear this voice first

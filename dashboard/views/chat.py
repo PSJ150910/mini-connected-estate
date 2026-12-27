@@ -28,7 +28,7 @@ import home_model
 import quick_answers
 import twin_tools
 from ask import MODEL, ask
-from speech_text import to_speech
+from speech_text import to_speech, without_name
 
 DEMO = st.session_state.get("public_demo", False)
 CLOUD = cloud_model.service()
@@ -224,6 +224,8 @@ else:
         "⚡ **Fast answers from our own data**, without an AI model. Ask about rooms, equipment, repairs, alerts, "
         "certificates and data quality. It can only read, never change anything."
         + (" The AI for free conversation is offline just now: its computer is switched off." if home_model.is_set() else "")
+        + ("" if DEMO else " Your own AI is not running: start `home_ai.py` (window 1), wait for *The door is open*, and reload.")
+        + ' Free conversation and "Hey Nova" work only while the AI is online.'
     )
     if CLOUD:
         st.caption(
@@ -298,7 +300,7 @@ if sent and sent["n"] != st.session_state.get("last_sent"):
             {"role": "assistant", "content": turn["answer"], "steps": [], "sources": [], **turn["result"]},
         ]
         st.rerun()
-    typed = sent["text"][:2000]
+    typed = without_name(sent["text"][:2000])
 question = typed or clicked or ask_ai
 if question:
     if ask_ai:
