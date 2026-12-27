@@ -37,7 +37,8 @@ SHORT = (
     "\n\nThis is a spoken conversation. Your answer is read aloud. Talk like a person on the phone: one to three short "
     "sentences, the answer first. Only when they ask for a story or for details, say up to ten sentences. "
     "No lists, tables, headings, symbols or emojis. The question comes from speech "
-    "recognition, so a word can be wrong: use the most likely meaning."
+    "recognition, so a word can be wrong: use the most likely meaning, and do not talk about the mistake. Names on this "
+    "campus: Greenfield Academy, Block A, B and C, Library, Science Lab, AHU-01, AHU-02, FCU, CO2, work order, valve."
 )
 _calls = 0
 

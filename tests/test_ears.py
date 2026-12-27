@@ -19,7 +19,7 @@ import ears
 @pytest.fixture
 def talk(monkeypatch):
     """talk([(voice?, seconds), ...]) plays this to a Listener and gives back what it told the browser."""
-    pretend = {"words": lambda sound: f"{np.count_nonzero(sound) / ears.RATE:.1f} seconds", "finished": True}
+    pretend = {"words": lambda sound: f"{np.count_nonzero(sound) / ears.RATE:.1f} seconds", "finished": 1.0}
     monkeypatch.setattr(ears, "VoiceFinder", lambda: lambda step: float(np.abs(step).max() > 0.1))
     monkeypatch.setattr(ears, "write_down", lambda sound: pretend["words"](sound))
     monkeypatch.setattr(ears, "sounds_finished", lambda sound: pretend["finished"])
@@ -57,7 +57,7 @@ def test_a_finished_sentence_ends_after_a_short_silence(talk):
 
 
 def test_a_pause_to_think_does_not_cut_you_off(talk):
-    talk.pretend["finished"] = False
+    talk.pretend["finished"] = 0.1
     told = talk((True, 1), (False, 2), (True, 1), (False, 2))
     assert turns(told) == []  # still waiting, also after 2 seconds of silence, twice
     assert turns(talk((True, 1), (False, 3))) == ["1.0 seconds"]  # but not forever
@@ -81,7 +81,7 @@ def test_a_long_talk_is_complete(talk):
     def seconds(told):
         return sum(float(n) for n in turns(told)[0].split() if n != "seconds")
 
-    talk.pretend["finished"] = False
+    talk.pretend["finished"] = 0.1
     assert seconds(talk(*[(True, 3), (False, 0.4)] * 5, (False, 3))) == pytest.approx(15, abs=0.5)
     assert seconds(talk((True, 50), (False, 3))) == pytest.approx(50, abs=0.5)  # without any pause
 
@@ -121,17 +121,19 @@ def test_the_name(words, called):
     assert bool(ears.CALL.search(words)) is called
 
 
-def test_a_repeated_word_list_is_noticed(monkeypatch):
-    assert not ears.repeats_our_list("Is AHU-02 in Block B or in Block C?")
-    listed = " ".join(ears.OUR_WORDS.split(","))
-    monkeypatch.setattr(ears, "_write", lambda sound, **options: "Hey Nova." if options else listed)
-    assert ears.write_down(None) == "Hey Nova."
+def test_our_names():
+    assert ears.our_names("When was A H U zero two serviced?") == "When was AHU-02 serviced?"
+    assert ears.our_names("AHU02 and ahu 01") == "AHU-02 and AHU-01"
+    assert ears.our_names("You owe me one or two") == "You owe me one or two"
+    assert ears.our_names("Is it hot in Black Sea or in block B?") == "Is it hot in Block C or in Block B?"
+    assert ears.our_names("How deep is the Black Sea?") == "How deep is the Black Sea?"
+    assert ears.our_names("They block a road") == "They block a road"
 
 
-def test_machine_names():
-    assert ears.machine_names("When was A H U zero two serviced?") == "When was AHU-02 serviced?"
-    assert ears.machine_names("AHU02 and ahu-01") == "AHU-02 and AHU-01"
-    assert ears.machine_names("You owe me one or two") == "You owe me one or two"
+def test_not_so_sure_means_wait_a_bit_longer(talk):
+    talk.pretend["finished"] = 0.7
+    assert turns(talk((True, 1), (False, 0.8))) == []
+    assert len(turns(talk((True, 1), (False, 1.2)))) == 1
 
 
 def test_the_picture_for_smart_turn():

@@ -165,22 +165,26 @@ Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-spee
 | Step | Model | What it does |
 |---|---|---|
 | 1. Is this a voice? | Silero VAD, 2 MB | Throws away the fan, the keyboard and the door. VAD means *voice activity detection* |
-| 2. Is the sentence finished? | Smart Turn v3.2, 9 MB | Listens to the melody of the voice. Finished: wait 0.5 seconds. Not finished: wait up to 2.5 seconds |
-| 3. Which words are this? | Qwen3-ASR 0.6B, 1 GB | Writes the words. ASR means *automatic speech recognition* |
+| 2. Is the sentence finished? | Smart Turn v3.2, 9 MB | Listens to the melody of the voice. Surely finished: wait 0.5 seconds. Maybe: 1 second. Not finished: 2.5 seconds |
+| 3. Which words are this? | Parakeet v2, 630 MB (first Qwen3-ASR) | Writes the words. ASR means *automatic speech recognition* |
 
 They run on the processor, because the graphics card is full with the big model.
 
-**Why Qwen3-ASR?** A study measured how many words go wrong for each accent (*WER*, word error rate, lower is better):
+**Which model for the words? First I chose by reading, then by measuring.** I first took Qwen3-ASR 0.6B, because [a study](https://arxiv.org/html/2604.21276v1) said 11.1% of its words are wrong for Indian English, and 19.0% for the famous Whisper large-v3. But it made many mistakes with my voice. So we tested on 160 [recordings of real Indian teachers](https://github.com/AI4Bharat/NPTEL2020-Indian-English-Speech-Dataset), where people had written down the correct words:
 
-| Model | Indian English | US English |
+| Model | Wrong words (*WER*, word error rate) | Time for one sentence |
 |---|---|---|
-| Whisper large-v3 (the famous one) | 19.0% | 7.5% |
-| Qwen3-ASR 0.6B (chosen) | 11.1% | 7.5% |
-| Qwen3-ASR 1.7B | 7.8% | 5.8% |
+| Qwen3-ASR 0.6B (before) | 14.7% | 1.51 s |
+| Cohere Transcribe 2B | 12.6% | 0.87 s |
+| **Parakeet v2 (now)** | **12.9%** | **0.38 s** |
 
-Source: [accents in Common Voice 24](https://arxiv.org/html/2604.21276v1). The 1.7B model is better still, but I found no ready file of it for the tool that we use. So about one word in nine can still be wrong with an Indian accent. No model understands everybody perfectly.
+With noise added (40 recordings): Parakeet 17.9%, Qwen3-ASR 23.7%. Parakeet is as good as Cohere, but it is much smaller and faster. These recordings are hard: they are cut in the middle of sentences and full of science words. The times are from a computer with 4 processor cores.
 
-**Our own words.** The ears get a list of names, such as "Block C" and "AHU-02". Without the list it wrote "Black Sea". To change the list: `TWIN_WORDS="Block A,Block B,AHU-01" uv run --group voice python src/home_ai.py`.
+**The lesson:** a number from a paper is a good start, but test with data that looks like your own.
+
+**Too early.** Smart Turn thought that 1 of 3 half sentences of these teachers was finished. So now it must be 95% sure for the short wait.
+
+**Our own names** are repaired by a small rule: "AHU 02" becomes "AHU-02", and "in Black Sea" becomes "in Block C". The AI also gets the list of names, and is told that a word can be heard wrongly.
 
 **Echo.** Words that the AI just said are taken away from what the microphone heard. "Okay", "hmm" and "yes" do not interrupt it. "Stop" and real sentences do.
 
@@ -195,7 +199,7 @@ git pull
 uv sync --group voice
 uv run --group voice python src/home_ai.py
 ```
-The first start downloads 0.9 GB and unpacks it. It must say "The ears are ready". Restart the dashboard too, and reload the page.
+The first start downloads 0.5 GB and unpacks it. The old model is deleted. It must say "The ears are ready". Restart the dashboard too, and reload the page.
 
 ### 8. A menu of voices
 
@@ -230,7 +234,7 @@ A *wake word* is the name that switches the listening on, like "Hey Google". Min
 
 **Words and voice together.** The model writes much faster than anybody can speak, so the text was always ahead. Now the words appear on the screen as they are spoken, like subtitles. When the voice has finished, the complete answer with its sources goes into the chat.
 
-**Faster.** The first piece of an answer is now shorter: it may end where a person would take a breath, for example before "because". And the ears wait 0.35 instead of 0.5 seconds when a sentence sounds finished.
+**Faster.** The first piece of an answer is now shorter: it may end where a person would take a breath, for example before "because". And the new ears need less time for each sentence.
 
 **When my PC is off,** the browser listens, and there is no wake word.
 
@@ -255,7 +259,8 @@ A *wake word* is the name that switches the listening on, like "Hey Google". Min
 | The checker would call every date in a history question "not in our data" | It was made for campus questions only | It now checks dates only when a tool was used or a campus thing is named. An invented service date is still caught |
 | New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
 | The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
-| Once in a while the ears wrote my whole word list ("Greenfield Academy Block A Block B...") instead of what was said | The model repeats the list when a sound is short or not clear. It happened in 5 of 30 tests | The program notices the list and listens to the same sound again without it |
+| Once in a while the ears wrote my whole word list ("Greenfield Academy Block A Block B...") instead of what was said | Qwen3-ASR repeats the list when a sound is short or not clear. It happened in 5 of 30 tests | The new model does not use such a list |
+| It made many mistakes with my real voice | It was tested with computer voices only, and they speak too clearly | Tested with real Indian speakers, and changed the model |
 
 ### 12. New files
 

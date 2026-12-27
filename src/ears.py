@@ -1,12 +1,13 @@
 """THE EARS: my PC listens by itself, instead of the browser (Module 11). Used by voice_line.py.
 
     microphone sound --> 1. is this a voice?  --> 2. is the sentence finished? --> 3. which words are this?
-                         (Silero VAD, 2 MB)       (Smart Turn, 9 MB)               (Qwen3-ASR, 1 GB)
+                         (Silero VAD, 2 MB)       (Smart Turn, 9 MB)               (Parakeet, 630 MB)
 
 1. A fan, a keyboard or a door is not a voice, so it is thrown away here.
 2. A short pause does not end your turn. Smart Turn listens to the MELODY of your voice: "Which room is..." sounds
    unfinished, so we wait longer. "Which room is the hottest?" sounds finished, so the answer can start.
-3. Qwen3-ASR was trained on many accents. It also gets a list of our own words, such as "Block C" and "AHU-02".
+3. Parakeet writes the words. On 160 recordings of real Indian teachers it made fewer mistakes than Qwen3-ASR, which
+   we used before, and it was four times faster. Names it often gets wrong are repaired in our_names().
 
 All three are free, open models. They run on the processor, because the graphics card is full with the big model.
 The sound stays in memory only. It is never saved.
@@ -15,6 +16,7 @@ The sound stays in memory only. It is never saved.
 import asyncio
 import os
 import re
+import shutil
 import tarfile
 import threading
 import time
@@ -30,13 +32,10 @@ SMALL_FILES = {  # name: (address, size in bytes)
     "silero_vad.onnx": (PIPECAT + "vad/data/silero_vad.onnx", 2327524),
     "smart-turn-v3.2-cpu.onnx": (PIPECAT + "turn/smart_turn/data/smart-turn-v3.2-cpu.onnx", 8679182),
 }
-WRITER = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
+WRITER = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
 WRITER_FROM = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{WRITER}.tar.bz2"
-WRITER_SIZE = 878702423
-OUR_WORDS = os.environ.get(  # words that it wrote wrongly in my tests, and words of our campus. No comma inside a word
-    "TWIN_WORDS",
-    "Greenfield Academy,Block A,Block B,Block C,AHU-01,AHU-02,AHU,FCU,CO2,work order,heating valve,stop,hottest",
-)
+WRITER_SIZE = 482423982
+OLD_WRITER = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"  # the one from before. It is deleted, to save 1 GB
 NAME = os.environ.get("TWIN_NAME", "Nova")  # "Hey Nova" wakes it up. A new name: test it, not every name is heard well
 CALL = re.compile(rf"(?:\b(?:hey|hay|hi|hello|ok|okay)\b[\s,.!]*|^\W*){re.escape(NAME)}\b[\s,.!?]*", re.IGNORECASE)
 
@@ -46,18 +45,24 @@ VOICE, STILL_VOICE = 0.5, 0.35  # how sure Silero must be to start, and to go on
 START = 6  # steps (0.2 s) with a voice, then somebody really talks. A click or a cough is shorter
 BEFORE = 20  # steps (0.6 s) that we keep from before the start, so the first word is complete
 PAUSE = 8  # steps (0.25 s) of silence: time to ask "was this the end?"
-END = 11  # steps (0.35 s) of silence, when the sentence sounds finished. Going on is still possible after that
+END = 16  # steps (0.5 s) of silence, when the sentence surely sounds finished
+MAYBE = 32  # steps (1 s) of silence, when it is not so sure
 PATIENCE = 78  # steps (2.5 s) of silence, when it does not. People stop to think
-LOOK = 40  # steps (1.3 s) between two looks at the words while somebody talks
-FIRST_LOOK = 16  # steps (0.5 s) until the first look, so an interruption is noticed soon
-LONG = 125  # steps (4 s). A longer talk is written down in parts, in a pause
+LOOK = 20  # steps (0.6 s) between two looks at the words while somebody talks
+FIRST_LOOK = 10  # steps (0.3 s) until the first look, so an interruption is noticed soon
+LONG = 312  # steps (10 s). A longer talk is written down in parts, in a pause
 LONGEST = 625  # steps (20 s). Then we cut also without a pause
-FINISHED = 0.5  # how sure Smart Turn must be
+FINISHED = (
+    0.95  # how sure Smart Turn must be. With 0.5, one of three half sentences of Indian speakers passed as finished
+)
+PERHAPS = 0.5
 MOST_LETTERS = 1000  # then the turn ends, also when somebody (or a television) never stops
 MORE_COMES = ("and", "or", "but", "because", "so", "the", "a", "an", "of", "to", "for", "with", "um", "uh", "hmm")
 
 DIGITS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5"}
 MACHINE = re.compile(rf"\b(a ?h ?u|f ?c ?u)[ -]*(0|zero|oh)[ -]?([1-5]|{'|'.join(DIGITS)})\b", re.IGNORECASE)
+# "the Black Sea" is really the sea. Only without "the" it is our building
+BLOCK = re.compile(r"(?<!\b[Tt]he )\b(?:[Bb]lack|[Bb]lock|[Bb]log|[Bb]loc) (A|B|C|[Ss]ea|[Ss]ee|[Bb]ee)\b")
 
 _silero = _smart_turn = _writer = None
 _one_at_a_time = threading.Lock()
@@ -115,14 +120,15 @@ def load_ears():
     one = onnxruntime.SessionOptions()
     one.intra_op_num_threads = one.inter_op_num_threads = 1  # these two are tiny
     small = [onnxruntime.InferenceSession(str(FOLDER / name), one, ["CPUExecutionProvider"]) for name in SMALL_FILES]
-    writer = sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
-        conv_frontend=str(home / "conv_frontend.onnx"),
+    writer = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=str(home / "encoder.int8.onnx"),
         decoder=str(home / "decoder.int8.onnx"),
-        tokenizer=str(home / "tokenizer"),
+        joiner=str(home / "joiner.int8.onnx"),
+        tokens=str(home / "tokens.txt"),
         num_threads=min(6, os.cpu_count() or 4),
-        hotwords=OUR_WORDS,
+        model_type="nemo_transducer",
     )
+    shutil.rmtree(FOLDER / OLD_WRITER, ignore_errors=True)
     _silero, _smart_turn, _writer = *small, writer
     started = time.monotonic()
     write_down(np.zeros(3 * RATE, np.float32))
@@ -179,47 +185,30 @@ def picture(sound):
 
 
 def sounds_finished(sound):
-    """Smart Turn: does the voice sound like the end of a sentence?"""
-    return float(_smart_turn.run(None, {"input_features": picture(sound)[None]})[0][0, 0]) > FINISHED
+    """Smart Turn: how sure is it (0 to 1) that the voice sounds like the end of a sentence?"""
+    return float(_smart_turn.run(None, {"input_features": picture(sound)[None]})[0][0, 0])
 
 
 def write_down(sound):
-    """Qwen3-ASR: sound -> words. No words (only noise) gives an empty text."""
-    text = _write(sound)
-    if repeats_our_list(text):
-        text = _write(sound, hotwords="")
-    return machine_names(text)
-
-
-def _write(sound, **options):
+    """Parakeet: sound -> words. No words (only noise) gives an empty text."""
     with _one_at_a_time:
         stream = _writer.create_stream()
-        # Without the language, a strong accent can come out in another alphabet
-        for name, value in ({"language": "English"} | options).items():
-            stream.set_option(name, value)
         stream.accept_waveform(RATE, sound)
         _writer.decode_stream(stream)
-        return stream.result.text.strip()
+        return our_names(stream.result.text.strip())
 
 
-def repeats_our_list(text):
-    """When a sound is not clear, the model sometimes writes our whole word list instead of what it heard."""
+def our_names(text):
+    """Write the names of our campus as in our data: "A H U zero two" -> "AHU-02", "in Black Sea" -> "in Block C"."""
 
-    def plain(words):
-        return " ".join(re.findall(r"\w+", words.lower()))
-
-    ours = [plain(word) for word in OUR_WORDS.split(",")]
-    return any(" ".join(ours[i : i + 3]) in plain(text) for i in range(len(ours) - 2))
-
-
-def machine_names(text):
-    """ "A H U zero two" -> "AHU-02", as it is written in our data."""
-
-    def name(found):
+    def machine(found):
         number = found[3].lower()
         return f"{found[1].replace(' ', '').upper()}-0{DIGITS.get(number, number)}"
 
-    return MACHINE.sub(name, text)
+    def block(found):
+        return "Block " + {"s": "C", "S": "C", "b": "B"}.get(found[1][0], found[1][0])
+
+    return BLOCK.sub(block, MACHINE.sub(machine, text))
 
 
 # ---------------------------------------------------------------
@@ -256,7 +245,7 @@ class Listener:
         self.sound = []  # the part that is not written down for good yet
         self.parts = []  # the parts that are
         self.looked = 0
-        self.verdict = None  # after a pause: "finished" or "more comes"
+        self.verdict = None  # after a pause: how many steps of silence are the end of this turn
         self.words = ""
         self.length = 0  # letters, the forgotten ones too
         self.called = False  # was the name in this turn?
@@ -310,8 +299,8 @@ class Listener:
                 and LONG > len(self.sound) >= self.looked + LOOK
             ):
                 self.start_work()
-        silence_is_enough = self.quiet >= (END if self.verdict == "finished" else PATIENCE)
-        if (self.verdict and silence_is_enough) or self.length > MOST_LETTERS:
+        silence_is_enough = self.verdict and self.quiet >= self.verdict
+        if silence_is_enough or self.length > MOST_LETTERS:
             self.end()
 
     def end(self):
@@ -330,11 +319,11 @@ class Listener:
         sound = np.concatenate(self.sound)
         text = await asyncio.to_thread(write_down, sound)
         words = " ".join([*self.parts, text]).strip()
-        finished = pause and await asyncio.to_thread(sounds_finished, sound)
+        sure = await asyncio.to_thread(sounds_finished, sound) if pause else 0
         if turn != self.turn:
             return
         if words.lower().rstrip(".,?! …").split(" ")[-1] in MORE_COMES:
-            finished = False
+            sure = 0
         if keep:  # this part is done. Go on with only the new sound
             self.parts = [words] if words else []
             self.sound = self.sound[size:]
@@ -343,7 +332,7 @@ class Listener:
         words = self.for_us(words)
         self.words = words
         if pause and spoke == self.spoke:  # still the same silence
-            self.verdict = "finished" if finished or not words else "more comes"
+            self.verdict = END if sure > FINISHED or not words else MAYBE if sure > PERHAPS else PATIENCE
         if words:
             self.send({"type": "heard", "text": words, "done": False})
 
