@@ -24,11 +24,13 @@ def talk(monkeypatch):
     monkeypatch.setattr(ears, "write_down", lambda sound: pretend["words"](sound))
     monkeypatch.setattr(ears, "sounds_finished", lambda sound: pretend["finished"])
 
-    def play(*pieces, button=False):
+    def play(*pieces, button=False, sleep_after=None, **how):
         async def run():
             told = []
-            listener = ears.Listener(told.append)
-            for voice, seconds in pieces:
+            listener = ears.Listener(told.append, **how)
+            for number, (voice, seconds) in enumerate(pieces):
+                if number == sleep_after:
+                    listener.sleep()
                 for _ in range(round(seconds * ears.RATE / 1024)):
                     listener.hear(np.full(1024, 9000 if voice else 0, "<i2").tobytes())
                     if listener.worker:
@@ -87,6 +89,43 @@ def test_a_long_talk_is_complete(talk):
 def test_the_button_does_not_wait_for_silence(talk):
     assert turns(talk((True, 1), button=True)) == ["1.0 seconds"]
     assert turns(talk((False, 1), button=True)) == [""]
+
+
+def test_it_sleeps_until_it_hears_its_name(talk):
+    talk.pretend["words"] = lambda sound: "Did you see the match yesterday?"
+    assert talk((True, 2), (False, 1), named=True) == []  # nothing at all leaves the ears
+    talk.pretend["words"] = lambda sound: "So. Hey Nova, which room is hot?"
+    told = talk((True, 2), (False, 1), named=True)
+    assert [m["type"] for m in told][:2] == ["voice", "wake"]
+    assert turns(told) == ["which room is hot?"]
+    assert sum(m["type"] == "wake" for m in told) == 1
+    talk.pretend["words"] = lambda sound: "Hey Nova."
+    assert turns(talk((True, 1), (False, 1), named=True)) == [""]
+
+
+def test_awake_it_needs_no_name(talk):
+    talk.pretend["words"] = lambda sound: "And the Science Lab?"
+    assert turns(talk((True, 1), (False, 1), named=True, awake=True)) == ["And the Science Lab?"]
+    told = talk((True, 1), (False, 1), (True, 1), (False, 1), named=True, awake=True, sleep_after=2)
+    assert turns(told) == ["And the Science Lab?"] and told[-1] == {"type": "asleep"}
+    told = talk((True, 1), (False, 0.1), (False, 1), named=True, awake=True, sleep_after=1)
+    assert {"type": "asleep"} not in told  # not in the middle of your sentence
+
+
+@pytest.mark.parametrize(
+    ("words", "called"),
+    [("Hey Nova", True), ("hi, nova!", True), ("Okay Nova stop", True), ("Nova, stop", True), ("Hay Nova.", True),
+     ("I saw a nova in the sky", False), ("They innovate", False), ("Hey, no way", False)],
+)  # fmt: skip
+def test_the_name(words, called):
+    assert bool(ears.CALL.search(words)) is called
+
+
+def test_a_repeated_word_list_is_noticed(monkeypatch):
+    assert not ears.repeats_our_list("Is AHU-02 in Block B or in Block C?")
+    listed = " ".join(ears.OUR_WORDS.split(","))
+    monkeypatch.setattr(ears, "_write", lambda sound, **options: "Hey Nova." if options else listed)
+    assert ears.write_down(None) == "Hey Nova."
 
 
 def test_machine_names():

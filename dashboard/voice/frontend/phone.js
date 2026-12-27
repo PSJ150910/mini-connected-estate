@@ -16,6 +16,9 @@ const NODDING = /^((hm+|m+|mhm|uh|huh|um|ah|oh|okay|ok|yeah|yes|right|wow|nice|i
 const NOTHING = /^((hm+|m+|mhm|uh|huh|um|ah|oh)[\s.,!?]*)*$/i;
 const wordsOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean);
 
+const GOODBYE = /^\W*(good ?bye|bye( bye)?|that'?s all|that is all|go to sleep|stop listening)\W*(thank you|thanks|bye)?\W*$/i;
+const AWAKE_FOR = 20000; // ms after the last word. Then it sleeps again, until it hears its name
+
 class Phone {
   // on = { status(text), words(text), answer(text), turn({question, answer, result}), ended(message) }
   // on.dictated(text): then it only writes your words down, and asks nothing
@@ -53,7 +56,8 @@ class Phone {
         if (this.socket.readyState === 1 && this.socket.bufferedAmount < 320000) this.socket.send(data);
       };
       this.ear.createMediaStreamSource(this.mic).connect(ear);
-      return this.on.status("🎙️ Listening. Just talk.");
+      if (!this.on.dictated) this.timer = setInterval(() => this.pcTick(), 60);
+      return this.on.status(this.on.dictated ? "" : this.waitingText());
     }
     if (this.on.dictated || !this.Recognition) throw new Error("no ears");
     this.meter = this.audio.createAnalyser();
@@ -61,7 +65,7 @@ class Phone {
     this.audio.createMediaStreamSource(this.mic).connect(this.meter);
     this.noise = 0.01;
     this.lastVoice = this.voiceSince = 0;
-    this.timer = setInterval(() => this.tick(), 50);
+    this.timer = setInterval(() => { this.tick(); this.showSpoken(); }, 50);
     this.listen();
     this.on.status("🎙️ Listening. Just talk.");
   }
@@ -79,7 +83,7 @@ class Phone {
   askForEars() {
     return new Promise((ready) => {
       this.earsAnswer = ready;
-      this.socket.send(JSON.stringify({ type: "listen", ticket: this.line.ticket }));
+      this.socket.send(JSON.stringify({ type: "listen", ticket: this.line.ticket, named: !this.on.dictated, awake: !!this.awake }));
       setTimeout(() => ready(false), 3000);
     });
   }
@@ -94,16 +98,16 @@ class Phone {
         if (!(await this.askForEars())) continue;
       } catch { continue; }
       if (!this.alive) return this.socket.close();
-      this.calling = false;
+      this.calling = this.talking = false;
       if (this.busy && !this.text) { this.busy = false; return this.ask(this.question); }
       if (this.busy) this.interrupt();
-      return this.on.status("🎙️ I am back. Just talk.");
+      return this.on.status(this.awake ? "🎙️ I am back. Just talk." : this.waitingText());
     }
     this.end("The connection to the AI was lost. Press Talk to try again.");
   }
   closed(code) {
     if (this.pcEars) {
-      if (code === 4000) return this.end("Nobody talked for 5 minutes, so I stopped listening. Press Talk to start again.");
+      if (code === 4000) return this.end("Nobody talked for half an hour, so I stopped listening. Press Talk to start again.");
       if (code === 1008) return this.end("This call was open for a long time. Press Talk to start again.");
       if (!this.calling) { this.calling = true; this.callAgain(); }
       return;
@@ -114,8 +118,40 @@ class Phone {
   }
 
   // ----- your side, when my PC listens -----
+  waitingText() { return `💤 Say "Hey ${this.name}" to wake me up.`; }
+  wake() {
+    this.cutIn = this.speaking() || !!this.busy;
+    if (this.cutIn) this.interrupt();
+    this.awake = true;
+    this.maybeEcho = false;
+    this.lastActive = performance.now();
+    this.beep();
+    this.on.status("🎙️ Yes? I am listening.");
+  }
+  sleep() { if (this.socket.readyState === 1) this.socket.send(JSON.stringify({ type: "sleep" })); }
+  beep() {
+    const [tone, soft] = [this.audio.createOscillator(), this.audio.createGain()];
+    const now = this.audio.currentTime;
+    tone.frequency.setValueAtTime(660, now);
+    tone.frequency.setValueAtTime(880, now + 0.08);
+    soft.gain.setValueAtTime(0.08, now);
+    soft.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    tone.connect(soft).connect(this.audio.destination);
+    tone.start(now);
+    tone.stop(now + 0.2);
+  }
+  pcTick() {
+    this.showSpoken();
+    const now = performance.now();
+    if (this.speaking() || this.busy) this.lastActive = now;
+    if (this.awake && !this.talking && now - this.lastActive > AWAKE_FOR && now - (this.askedToSleep || 0) > 2000) {
+      this.askedToSleep = now;
+      this.sleep();
+    }
+  }
   voiceStarts() {
     this.cutIn = false;
+    this.talking = true;
     // Only a voice that starts while the AI speaks can be its echo. Later you may repeat its words
     this.maybeEcho = this.speaking() || (this.saidEnd && performance.now() - this.saidEnd < 800);
   }
@@ -134,6 +170,8 @@ class Phone {
   }
   heardByPc({ text, done }) {
     const words = this.withoutEcho(text);
+    if (done) this.talking = false;
+    if (words) this.lastActive = performance.now();
     if (this.on.dictated) {
       if (done) { this.on.dictated(words); this.finished?.(); } else this.on.words(words);
       return;
@@ -158,6 +196,7 @@ class Phone {
     const first = this.firstPart;
     this.firstPart = "";
     if (this.cutIn && STOP_WORDS.test(words) && wordsOf(words).length <= 2) return this.on.status("🎙️ Listening. Just talk.");
+    if (GOODBYE.test(words) && !first) return this.sleep();
     if (!NOTHING.test(words) || first) this.ask([first, words].filter(Boolean).join(" "));
   }
   lastWordsPlease() {
@@ -204,7 +243,9 @@ class Phone {
 
   isEcho(words) {
     if (!this.saying) return false;
-    const said = new Set(wordsOf(this.saying));
+    // What it says now, and the last short pieces before that: the echo comes a moment later
+    const over = (this.spoken || []).filter((piece) => piece.over).slice(-3).map((piece) => piece.text);
+    const said = new Set(wordsOf([...over, this.saying].join(" ")));
     const mine = wordsOf(words);
     return mine.filter((w) => said.has(w)).length >= 0.6 * mine.length;
   }
@@ -264,6 +305,9 @@ class Phone {
     if (this.busy && !this.text) text = `${this.question} ${text}`;
     else if (this.busy) this.interrupt();
     this.quiet();
+    this.finishSpoken();
+    this.spoken = [];
+    this.shown = "";
     this.busy = true;
     this.question = text;
     this.text = "";
@@ -284,7 +328,8 @@ class Phone {
   interrupt() {
     if (this.socket.readyState === 1) this.socket.send(JSON.stringify({ type: "stop" }));
     this.quiet();
-    if (this.text) this.finish({ unproven: [], mixed: [], steps: [], sources: [] }, true);
+    if (this.result) this.finishSpoken(); // all of it was written already
+    else if (this.text) this.finish({ unproven: [], mixed: [], steps: [], sources: [] }, true);
     this.n += 1; // whatever still arrives belongs to the past
     this.busy = false;
     this.on.status("🎙️ I am listening.");
@@ -292,25 +337,47 @@ class Phone {
 
   // ----- the AI's side -----
   receive(message) {
-    if (message.type === "ears") return this.earsAnswer(message.on);
+    if (message.type === "ears") { this.name = message.name; return this.earsAnswer(message.on); }
+    if (message.type === "wake") return this.wake();
+    if (message.type === "asleep") { this.awake = false; return this.on.status(this.waitingText()); }
     if (message.type === "voice") return this.voiceStarts();
     if (message.type === "heard") return this.heardByPc(message);
     if (message.n !== this.n) return;
-    if (message.type === "text") { this.text = message.text; this.on.answer(this.question, message.text); }
+    // The words appear together with the voice (showSpoken), not before it
+    if (message.type === "text") this.text = message.text;
     if (message.type === "say") this.play(message);
     if (message.type === "done") {
       this.text = message.result.answer;
-      this.finish(message.result, false);
+      this.result = message.result; // the chat shows it when the voice has finished
       this.busy = false;
-      if (!this.speaking()) this.on.status("🎙️ Your turn.");
+      if (!this.speaking()) { this.finishSpoken(); this.on.status("🎙️ Your turn."); }
     }
     if (message.type === "problem") { this.busy = false; this.on.status("Sorry, that did not work. Please ask again."); }
   }
+  finishSpoken() { if (this.result) this.finish(this.result, false); }
   finish(result, interrupted) {
-    const answer = this.text + (interrupted ? " …" : "");
+    const answer = interrupted ? `${this.spokenText() || this.text} …` : this.text;
+    this.result = null;
     this.turns = [...this.turns, { role: "user", content: this.question }, { role: "assistant", content: answer }].slice(-8);
     this.on.turn({ question: this.question, answer, result });
     this.text = "";
+  }
+
+  // The words that the voice has said until now. Inside a sentence we go on word by word, as fast as the voice
+  spokenText() {
+    const now = performance.now();
+    return (this.spoken || []).map((piece) => {
+      if (piece.over) return piece.text;
+      const from = piece.from === undefined ? piece.began : now - (this.audio.currentTime - piece.from) * 1000;
+      if (from === undefined || now < from) return "";
+      const words = piece.text.split(" ");
+      return words.slice(0, Math.ceil((words.length * (now - from + 150)) / (piece.length * 1000))).join(" ");
+    }).filter(Boolean).join(" ");
+  }
+  showSpoken() {
+    if (!this.busy && !this.speaking()) return;
+    const text = this.spokenText();
+    if (text !== this.shown) this.on.answer(this.question, (this.shown = text));
   }
 
   speaking() { return this.playing.length > 0; }
@@ -319,14 +386,16 @@ class Phone {
       this.firstSound = performance.now() - this.askedAt;
       this.on.status(`🔊 Speaking. Interrupt me any time. (started after ${(this.firstSound / 1000).toFixed(1)} s)`);
     }
-    const piece = { text };
+    const piece = { text, length: text.length / 14 }; // seconds, about
+    this.spoken = [...(this.spoken || []), piece];
     const now = performance.now();
     this.said = [...this.said.filter((s) => now - s.at < 60000), { text, at: now }];
     const done = () => {
       if (!this.playing.includes(piece)) return;
+      piece.over = true;
       this.playing = this.playing.filter((p) => p !== piece);
       this.saying = this.playing.length ? this.playing.map((p) => p.text).join(" ") : text;
-      if (!this.playing.length) { this.saidEnd = performance.now(); this.volume.gain.value = 1; if (!this.busy) this.on.status("🎙️ Your turn."); }
+      if (!this.playing.length) { this.saidEnd = performance.now(); this.volume.gain.value = 1; if (!this.busy) { this.finishSpoken(); this.on.status("🎙️ Your turn."); } }
     };
     if (sound) {
       const buffer = toBuffer(this.audio, sound, rate);
@@ -336,11 +405,13 @@ class Phone {
       const from = Math.max(this.audio.currentTime + 0.02, this.playing.length ? this.planned || 0 : 0);
       player.start(from); // exactly behind the sentence before it
       this.planned = from + buffer.duration;
+      Object.assign(piece, { from, length: buffer.duration });
       player.onended = done;
       piece.stop = () => player.stop();
     } else { // no natural voice on the PC: use the browser's own
       const words = new SpeechSynthesisUtterance(text);
       dress(words, this.language);
+      words.onstart = () => { piece.began = performance.now(); };
       words.onend = words.onerror = done;
       window.speechSynthesis.speak(words);
       piece.stop = () => window.speechSynthesis.cancel();

@@ -43,6 +43,8 @@ def feed(answer, step=3):
          ["Gravity is an invisible pull between two things,", "and it keeps us on the ground.", "Nice."]),
         ("Look:\n| a | b |\n|---|---|\n| 1 | 2 |\n", ["Look:"]),
         ("Hello", ["Hello."]),
+        ("The library is quite warm because the valve is stuck.",
+         ["The library is quite warm,", "because the valve is stuck."]),
     ],
 )  # fmt: skip
 def test_sentences_are_ready_as_soon_as_possible(answer, sentences):
@@ -161,8 +163,9 @@ def test_the_browser_can_send_its_sound(line, monkeypatch):
 
         last_heard = time.monotonic()
 
-        def __init__(self, send):
+        def __init__(self, send, named, awake):
             self.send = send
+            self.wishes = (named, awake)
 
         def hear(self, raw):
             self.send({"type": "heard", "text": f"{len(raw)} bytes", "done": True})
@@ -172,17 +175,19 @@ def test_the_browser_can_send_its_sound(line, monkeypatch):
 
     with line.websocket_connect("/voice") as call:  # the ears are not loaded: the browser must listen itself
         call.send_json({"type": "listen", "ticket": line.ticket})
-        assert call.receive_json() == {"type": "ears", "on": False}
+        assert call.receive_json() == {"type": "ears", "on": False, "name": "Nova"}
 
     monkeypatch.setattr(voice_line.ears, "ready", lambda: True)
     monkeypatch.setattr(voice_line, "Listener", Pretend)
     with line.websocket_connect("/voice") as call:
         call.send_bytes(b"1234")  # without a ticket nobody listens
         call.send_json({"type": "listen", "ticket": line.ticket})
-        assert call.receive_json() == {"type": "ears", "on": True}
+        assert call.receive_json()["on"]
         call.send_bytes(b"123")  # not 16 bits each
         call.send_bytes(b"123456")
         assert call.receive_json()["text"] == "6 bytes"
+        call.send_json({"type": "ask", "n": 1, "text": "Hello"})  # the ticket of this call still counts
+        assert until_done(call)
         monkeypatch.setattr(voice_line, "SILENT_FOR", -1)
         call.send_bytes(b"123456")
         with pytest.raises(WebSocketDisconnect) as end:

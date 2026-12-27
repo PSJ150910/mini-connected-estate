@@ -1,5 +1,5 @@
 // THE VOICE MENU: which voice speaks? The voices of my PC (src/voices.py), and the voices of this browser.
-// Microsoft Edge has very natural ones, also with an Indian accent. The choice is remembered in this browser.
+// Microsoft Edge has very natural ones. The choice is remembered in this browser.
 const menu = document.getElementById("voice");
 const BROWSER = "browser:";
 let pcVoices = [];
@@ -9,9 +9,9 @@ const remembered = () => { try { return localStorage.getItem("twin-voice") || ""
 let wanted = remembered();
 
 function browserVoices() {
-  const score = (v) => (/-IN$/.test(v.lang.replace("_", "-")) ? 0 : 2) + (/natural/i.test(v.name) ? 0 : 1);
+  const score = (v) => (/natural/i.test(v.name) ? 0 : 1);
   return (window.speechSynthesis?.getVoices() || [])
-    .filter((v) => v.lang.startsWith("en"))
+    .filter((v) => v.lang.startsWith("en") && !/IN$/.test(v.lang)) // the owner did not like the Indian ones
     .sort((a, b) => score(a) - score(b))
     .slice(0, 12);
 }
@@ -44,7 +44,7 @@ menu.onchange = () => {
   stopExample();
 };
 // Browsers load their voices a moment later
-window.speechSynthesis?.addEventListener?.("voiceschanged", () => { showVoices(); fit(); });
+window.speechSynthesis?.addEventListener?.("voiceschanged", () => { showVoices(); if (typeof fit === "function") fit(); });
 
 const chosenForPc = () => (menu.value.startsWith(BROWSER) ? "browser" : menu.value);
 

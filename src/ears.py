@@ -37,6 +37,8 @@ OUR_WORDS = os.environ.get(  # words that it wrote wrongly in my tests, and word
     "TWIN_WORDS",
     "Greenfield Academy,Block A,Block B,Block C,AHU-01,AHU-02,AHU,FCU,CO2,work order,heating valve,stop,hottest",
 )
+NAME = os.environ.get("TWIN_NAME", "Nova")  # "Hey Nova" wakes it up. A new name: test it, not every name is heard well
+CALL = re.compile(rf"(?:\b(?:hey|hay|hi|hello|ok|okay)\b[\s,.!]*|^\W*){re.escape(NAME)}\b[\s,.!?]*", re.IGNORECASE)
 
 RATE = 16000  # numbers per second of sound
 STEP = 512  # we look at the sound in steps of 32 ms
@@ -44,7 +46,7 @@ VOICE, STILL_VOICE = 0.5, 0.35  # how sure Silero must be to start, and to go on
 START = 6  # steps (0.2 s) with a voice, then somebody really talks. A click or a cough is shorter
 BEFORE = 20  # steps (0.6 s) that we keep from before the start, so the first word is complete
 PAUSE = 8  # steps (0.25 s) of silence: time to ask "was this the end?"
-END = 16  # steps (0.5 s) of silence, when the sentence sounds finished
+END = 11  # steps (0.35 s) of silence, when the sentence sounds finished. Going on is still possible after that
 PATIENCE = 78  # steps (2.5 s) of silence, when it does not. People stop to think
 LOOK = 40  # steps (1.3 s) between two looks at the words while somebody talks
 FIRST_LOOK = 16  # steps (0.5 s) until the first look, so an interruption is noticed soon
@@ -183,12 +185,31 @@ def sounds_finished(sound):
 
 def write_down(sound):
     """Qwen3-ASR: sound -> words. No words (only noise) gives an empty text."""
+    text = _write(sound)
+    if repeats_our_list(text):
+        text = _write(sound, hotwords="")
+    return machine_names(text)
+
+
+def _write(sound, **options):
     with _one_at_a_time:
         stream = _writer.create_stream()
-        stream.set_option("language", "English")  # otherwise a strong accent can come out in another alphabet
+        # Without the language, a strong accent can come out in another alphabet
+        for name, value in ({"language": "English"} | options).items():
+            stream.set_option(name, value)
         stream.accept_waveform(RATE, sound)
         _writer.decode_stream(stream)
-        return machine_names(stream.result.text.strip())
+        return stream.result.text.strip()
+
+
+def repeats_our_list(text):
+    """When a sound is not clear, the model sometimes writes our whole word list instead of what it heard."""
+
+    def plain(words):
+        return " ".join(re.findall(r"\w+", words.lower()))
+
+    ours = [plain(word) for word in OUR_WORDS.split(",")]
+    return any(" ".join(ours[i : i + 3]) in plain(text) for i in range(len(ours) - 2))
 
 
 def machine_names(text):
@@ -210,10 +231,16 @@ class Listener:
         {"type": "heard", "text": ..., "done": false}     the words until now
         {"type": "heard", "text": ..., "done": true}      this was the end. Text can be empty: it was only noise
 
+    With a name (named=True) it sleeps until it hears "Hey Nova". While it sleeps, it forgets every other word at once:
+    nothing is sent to the browser, to the AI or to the screen. When it hears the name:
+        {"type": "wake"}
+
     Time is counted in steps of sound, not with a clock, so a slow internet line does not cut you off."""
 
-    def __init__(self, send):
+    def __init__(self, send, named=False, awake=False):
         self.send = send
+        self.named = named
+        self.asleep = named and not awake
         self.is_voice = VoiceFinder()
         self.rest = np.zeros(0, np.float32)
         self.before = deque(maxlen=BEFORE)
@@ -231,6 +258,14 @@ class Listener:
         self.looked = 0
         self.verdict = None  # after a pause: "finished" or "more comes"
         self.words = ""
+        self.length = 0  # letters, the forgotten ones too
+        self.called = False  # was the name in this turn?
+
+    def sleep(self):
+        """The conversation is over. Not possible while somebody is just talking to us."""
+        if self.named and (self.asleep or not self.talking):
+            self.asleep = True
+            self.send({"type": "asleep"})
 
     def hear(self, raw):
         """raw = 16-bit numbers from the browser."""
@@ -251,7 +286,8 @@ class Listener:
             self.sound = list(self.before)
             self.before.clear()
             self.looked = len(self.sound) - LOOK + FIRST_LOOK
-            self.send({"type": "voice"})
+            if not self.asleep:
+                self.send({"type": "voice"})
             return
 
         self.sound.append(step)
@@ -275,11 +311,12 @@ class Listener:
             ):
                 self.start_work()
         silence_is_enough = self.quiet >= (END if self.verdict == "finished" else PATIENCE)
-        if (self.verdict and silence_is_enough) or len(self.words) > MOST_LETTERS:
+        if (self.verdict and silence_is_enough) or self.length > MOST_LETTERS:
             self.end()
 
     def end(self):
-        self.send({"type": "heard", "text": self.words, "done": True})
+        if not self.asleep:
+            self.send({"type": "heard", "text": self.words, "done": True})
         self.turn += 1  # work that is still running belongs to the past now
         self.clear()
 
@@ -302,11 +339,28 @@ class Listener:
             self.parts = [words] if words else []
             self.sound = self.sound[size:]
             self.looked = len(self.sound)
+        self.length = len(words)
+        words = self.for_us(words)
         self.words = words
         if pause and spoke == self.spoke:  # still the same silence
             self.verdict = "finished" if finished or not words else "more comes"
         if words:
             self.send({"type": "heard", "text": words, "done": False})
+
+    def for_us(self, words):
+        """Only the words after the name. Asleep and no name: nothing."""
+        if not self.named:
+            return words
+        calls = list(CALL.finditer(words))
+        if calls and not self.called:
+            self.called = True
+            if self.asleep:
+                self.asleep = False
+                self.send({"type": "voice"})
+            self.send({"type": "wake"})
+        if calls:
+            words = words[calls[-1].end() :]
+        return "" if self.asleep else words
 
     async def finish(self):
         """The visitor pressed a button: do not wait for a silence, write down what is there."""

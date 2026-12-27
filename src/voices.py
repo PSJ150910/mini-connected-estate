@@ -30,8 +30,6 @@ VOICES = {  # id: (name in the menu, model, the model's own name for it)
     "michael": ("Michael, American man", "kokoro", "am_michael"),
     "fenrir": ("Fenrir, strong American man", "kokoro", "am_fenrir"),
     "george": ("George, calm British man", "kokoro", "bm_george"),
-    "alpha": ("Alpha, Hindi woman speaking English", "kokoro", "hf_alpha"),
-    "omega": ("Omega, Hindi man speaking English", "kokoro", "hm_omega"),
     "f1": ("Woman, calm and low", "supertonic", 0),
     "f2": ("Woman, bright and cheerful", "supertonic", 1),
     "f3": ("Woman, news reader", "supertonic", 2),

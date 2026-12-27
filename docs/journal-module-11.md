@@ -205,9 +205,11 @@ Under the chat box I can now choose a voice, and press ▶ to hear it. The brows
 
 | Voices | From | Good to know |
 |---|---|---|
-| Heart, Bella, Emma, Michael, Fenrir, George, Alpha, Omega | Kokoro, on my PC | Free (Apache licence). Alpha and Omega are Hindi voices that speak English |
+| Heart, Bella, Emma, Michael, Fenrir, George | Kokoro, on my PC | Free (Apache licence) |
 | 10 more, for example "Man, warm storyteller" | Supertonic 3, on my PC | Free (OpenRAIL licence, it forbids harmful use). About twice as fast as Kokoro |
-| The voices of the browser | Microsoft Edge has natural Indian ones, such as Neerja and Prabhat | Free, but the text of the answer goes to Microsoft |
+| The voices of the browser | Microsoft Edge has natural ones | Free, but the text of the answer goes to Microsoft |
+
+I tried Indian voices too, but did not like how they sounded, so they are not in the menu.
 
 **What I looked at but did not take:** Pocket TTS sounds good on paper and can copy a voice from a short recording. It was slower in our test, and the example recordings I could get had no clear licence. Chatterbox and Qwen3-TTS want the graphics card, which is full. Copying the voice of a real person needs that person's permission.
 
@@ -215,7 +217,24 @@ Under the chat box I can now choose a voice, and press ▶ to hear it. The brows
 
 **To change the standard voice for everybody:** `TWIN_VOICE=m5 uv run --group voice python src/home_ai.py`. The ids are in `src/voices.py`.
 
-### 9. How to check it works
+### 9. "Hey Nova": a wake word
+
+A *wake word* is the name that switches the listening on, like "Hey Google". Mine is **"Hey Nova"**.
+
+1. Press 🗣️ Talk once. Browsers never open the microphone without a click, so this first click has to stay.
+2. It sleeps: 💤. My PC still gets the sound, because otherwise it could not hear its name. But every other word is forgotten at once. It does not reach the screen, the AI or a file.
+3. Say "Hey Nova, which room is the hottest?" in one go, or say only "Hey Nova", wait for the beep, and then ask.
+4. For 20 seconds after an answer I can go on without the name. Then it sleeps again. "Goodbye" sends it to sleep at once.
+
+**Why "Nova"?** I let six computer voices say five names. "Hey Nova" was heard right every time. "Campus" became "campers" once, and "Atlas" became "Adlers". Another name: `TWIN_NAME=Atlas uv run --group voice python src/home_ai.py`.
+
+**Words and voice together.** The model writes much faster than anybody can speak, so the text was always ahead. Now the words appear on the screen as they are spoken, like subtitles. When the voice has finished, the complete answer with its sources goes into the chat.
+
+**Faster.** The first piece of an answer is now shorter: it may end where a person would take a breath, for example before "because". And the ears wait 0.35 instead of 0.5 seconds when a sentence sounds finished.
+
+**When my PC is off,** the browser listens, and there is no wake word.
+
+### 10. How to check it works
 
 | Check | Result |
 |---|---|
@@ -225,17 +244,19 @@ Under the chat box I can now choose a voice, and press ▶ to hear it. The brows
 | Talking on the direct line, with the real Kokoro voice, a pretend microphone and a pretend AI | The first sound came 0.8 to 1.4 seconds after the question was sent. Interrupting stopped the voice at once |
 | `uv run python -m pytest tests/test_ears.py`: pauses, clicks, long talks, the button | 10 of 10 pass |
 | Computer-made voices (two of them Hindi voices speaking English) through the real ears | A pause of 1.5 seconds in the middle, a noisy room and a talk of 18 seconds came out as one complete question. Typing sounds were ignored. A few short words came out wrong ("hottest" as "hardest" in one run). Real people still need a test |
-| All 18 voices say one sentence, and the ears write it down | 18 of 18 were understood. Whether they sound nice, only a person can judge |
+| All 16 voices say one sentence, and the ears write it down | 16 of 16 were understood. Whether they sound nice, only a person can judge |
+| A complete talk in an automatic browser, with real ears and voice, and a pretend AI | Without the name it heard nothing. After "Hey Nova" it answered, 0.7 to 1.1 seconds after the question was sent. "Hey Nova, stop" stopped it, and 20 seconds later it slept |
 | Speed on my graphics card | (we fill this in) |
 
-### 10. What broke and how we fixed it
+### 11. What broke and how we fixed it
 
 | Problem | Cause | Fix |
 |---|---|---|
 | The checker would call every date in a history question "not in our data" | It was made for campus questions only | It now checks dates only when a tool was used or a campus thing is named. An invented service date is still caught |
 | New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
 | The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
+| Once in a while the ears wrote my whole word list ("Greenfield Academy Block A Block B...") instead of what was said | The model repeats the list when a sound is short or not clear. It happened in 5 of 30 tests | The program notices the list and listens to the same sound again without it |
 
-### 11. New files
+### 12. New files
 
 `src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. For the ears: `src/ears.py`, `dashboard/voice/frontend/ear.js`, `tests/test_ears.py`. For the voice menu: `src/voices.py`, `dashboard/voice/frontend/voices.js`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.

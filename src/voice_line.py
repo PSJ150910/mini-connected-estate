@@ -30,8 +30,8 @@ from ears import Listener
 from speech_text import Sentences
 
 LONGEST_QUESTION = 1000  # letters
-MOST_CALLS = 5  # browsers connected at the same time
-SILENT_FOR = 300  # seconds in which nobody talks, then we hang up
+MOST_CALLS = 10  # browsers connected at the same time
+SILENT_FOR = 1800  # seconds in which nobody talks, then we hang up. Long, because it may wait for "Hey Nova"
 BIGGEST_PIECE = 64_000  # bytes of sound in one message, 2 seconds
 SHORT = (
     "\n\nThis is a spoken conversation. Your answer is read aloud. Talk like a person on the phone: one to three short "
@@ -135,6 +135,7 @@ async def call(browser: WebSocket, key, card):
     post = asyncio.Queue()  # everything for the browser goes through here, in the right order
     stop, turn = threading.Event(), None
     listener = None  # the ears, when the browser sends sound
+    facts = None  # from the last good ticket. It counts for the whole call, also when you wake it up an hour later
     last = time.monotonic()
 
     async def postman():
@@ -192,16 +193,18 @@ async def call(browser: WebSocket, key, card):
                 stop.set()  # a new question also ends the old answer
             if message.get("type") == "finish" and listener:
                 await listener.finish()
+            if message.get("type") == "sleep" and listener:
+                listener.sleep()
             if message.get("type") not in ("ask", "listen", "example"):
                 continue
-            facts = voice_ticket.read(message.get("ticket"), key)
+            facts = voice_ticket.read(message.get("ticket"), key) or facts
             if not facts:
                 await browser.close(1008, "This ticket is not valid")
                 break
             if message["type"] == "listen":  # the browser asks: can you listen for me?
                 if ears.ready() and not listener:
-                    listener = Listener(post.put_nowait)
-                post.put_nowait({"type": "ears", "on": bool(listener)})
+                    listener = Listener(post.put_nowait, message.get("named") is True, message.get("awake") is True)
+                post.put_nowait({"type": "ears", "on": bool(listener), "name": ears.NAME})
                 continue
             voice = voices.pick(message.get("voice"))
             if message["type"] == "example":  # the visitor wants to hear this voice first

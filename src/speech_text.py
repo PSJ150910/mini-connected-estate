@@ -3,10 +3,13 @@
 import re
 
 LONGEST_SPEECH = 1500  # letters, about a minute and a half. Nobody wants to listen to a whole page
-FIRST_PIECE = 40  # letters. The very first piece may stop at a comma, so the voice can start sooner
+FIRST_PIECE = 25  # letters. The very first piece may stop at a comma, so the voice can start sooner
+BREATH = re.compile(r"[,;:]\s|\s(?=(?:and|but|because|which|while|so that|where) )")  # places to take a breath
 # A sentence ends at . ! ? with a space behind it, so "27.9" and "WO-1.pdf" stay in one piece. A line end counts too
 END = re.compile(r"[.!?][\"')*]*\s+|\n+")
-SHORT_WORDS = re.compile(r"(?:\b(?:Mr|Mrs|Ms|Dr|St|No|vs|approx|e\.g|i\.e)|^\s*\d+|\n\s*\d+)\.\s*$")  # not a sentence end
+SHORT_WORDS = re.compile(
+    r"(?:\b(?:Mr|Mrs|Ms|Dr|St|No|vs|approx|e\.g|i\.e)|^\s*\d+|\n\s*\d+)\.\s*$"
+)  # not a sentence end
 
 
 def to_speech(markdown):
@@ -58,13 +61,15 @@ class Sentences:
             rest = text[self.used :]
             end = next((m.end() for m in END.finditer(rest) if not SHORT_WORDS.search(rest[: m.end()])), None)
             if end is None and not self.spoken:
-                comma = re.search(r"[,;:]\s", rest[FIRST_PIECE:])
-                end = FIRST_PIECE + comma.end() if comma else None
+                breath = BREATH.search(rest, FIRST_PIECE)
+                end = breath.end() if breath else None
             if end is None:
                 if not finished or not rest:
                     break
                 end = len(rest)
             piece = rest[:end]
+            if not self.spoken and re.search(r"\w\s$", piece) and "\n" not in piece and end < len(rest):
+                piece = piece.rstrip() + ","  # it goes on, so the voice must not go down as at the end of a sentence
             self.used += end
             self.taken = text[: self.used]
             words = clean(piece)
