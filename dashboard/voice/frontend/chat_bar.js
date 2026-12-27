@@ -11,6 +11,8 @@ let mode = "type"; // type, dictate or talk
 let ears = null; // the recognition that is running now
 let waiting = false; // in talk mode: we sent a question and wait for the answer
 let spokenN = null; // the last answer that was read aloud
+let phone = null; // the direct line, while talking with the AI on the PC
+let line = null, history = []; // sent by Python
 let failures = 0; // stops talk mode when it hears nothing again and again
 
 // ----- talking with Streamlit (Python) -----
@@ -104,6 +106,10 @@ function speak(text, onDone) {
 function setMode(next, message = "") {
   stopListening();
   voice?.cancel();
+  const old = phone;
+  phone = null;
+  old?.hangUp();
+  $("live").hidden = true;
   mode = next;
   waiting = false;
   failures = 0;
@@ -139,17 +145,55 @@ function hearQuestion() {
   });
 }
 
+// The direct line: it listens and speaks at the same time (phone.js)
+async function callThePC() {
+  const mine = (phone = new Phone({
+    status: say,
+    words: (text) => { box.value = text; fit(); },
+    answer: (question, text) => {
+      $("live").hidden = false;
+      $("asked").textContent = question.replaceAll("**", "");
+      $("answer").textContent = text.replaceAll("**", "");
+      $("live").scrollTop = $("live").scrollHeight;
+      fit();
+    },
+    turn: (turn) => { // finished: Python shows it in the chat, with its sources
+      $("live").hidden = true;
+      post("streamlit:setComponentValue", { value: { turn, n: Date.now() }, dataType: "json" });
+      followAnswer();
+    },
+    ended: (message) => setMode("type", reason(message) || message),
+  }, LANGUAGE, Recognition));
+  say("Calling the AI...");
+  try {
+    await mine.start(line, history);
+  } catch (error) {
+    if (phone !== mine) return; // Stop was pressed while we were calling
+    mine.hangUp();
+    phone = null;
+    if (error.name === "NotAllowedError") return setMode("type", reason("not-allowed"));
+    if (error.name === "NotFoundError") return setMode("type", reason("audio-capture"));
+    hearQuestion(); // no direct line: talk the slower way, over the website
+  }
+}
+
 talk.onclick = () => {
   if (mode === "talk") return setMode("type");
   if (!Recognition || !voice) return say("This browser can't talk. Try Chrome, Edge or Safari, or type your question.");
   setMode("talk");
   // iPhones only allow speech that starts with a tap, so "wake up" the voice during this tap
   voice.speak(new SpeechSynthesisUtterance(" "));
+  if (line && window.AudioContext && navigator.mediaDevices) return callThePC();
   hearQuestion();
 };
 
 const typed = () => {
   if (mode === "dictate") setMode("type");
+  if (phone) { // typing during a call works too
+    const text = box.value.trim();
+    if (text) { if (phone.speaking() || phone.busy) phone.interrupt(); phone.forget(); phone.ask(text); }
+    return;
+  }
   if (mode === "talk") { stopListening(); voice.cancel(); waiting = true; say("Thinking..."); }
   sendText(mode === "talk");
 };
@@ -161,7 +205,7 @@ box.onkeydown = (event) => {
     typed();
   }
 };
-window.addEventListener("pagehide", () => { stopListening(); voice?.cancel(); });
+window.addEventListener("pagehide", () => { phone?.hangUp(); stopListening(); voice?.cancel(); });
 
 // ----- Python sends new values after every run -----
 window.addEventListener("message", (event) => {
@@ -179,6 +223,9 @@ window.addEventListener("message", (event) => {
     if (follow && args.messages > messages) setTimeout(() => { if (follow) toTheEnd(); clearInterval(follow); follow = null; }, 500);
     messages = args.messages;
   }
+  line = args.line;
+  history = args.history || [];
+  if (phone && line) phone.line = line; // a fresh ticket
   const answer = args.speak;
   if (answer && answer.n !== spokenN) {
     spokenN = answer.n;

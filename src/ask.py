@@ -226,15 +226,16 @@ def stream(model_server, on_text, **question):
     return ollama.Message(role="assistant", content=text, tool_calls=calls or None)
 
 
-def ask(question, history=(), at=None, model=MODEL, on_step=None, on_text=None):
+def ask(question, history=(), at=None, model=MODEL, on_step=None, on_text=None, extra_rules=""):
     """Answer one question.
 
     history = earlier [{"role": "user" or "assistant", "content": ...}], so "and AHU-03?" works.
     at      = the moment the dashboard shows. on_step(tool, arguments) is called before each tool runs.
+    extra_rules are added to the RULES, for example for spoken answers.
     on_text(text so far) is called for every new word (not for the borrowed cloud models).
     """
     brain = who_answers()
-    talk = [{"role": "system", "content": system_prompt(at, brain)}, *history, {"role": "user", "content": question}]
+    talk = [{"role": "system", "content": system_prompt(at, brain) + extra_rules}, *history, {"role": "user", "content": question}]
     steps = []
 
     def ask_model(tools):

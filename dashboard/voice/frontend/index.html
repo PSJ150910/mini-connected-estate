@@ -18,10 +18,15 @@
       button.on { background: #dc3c3d; color: #fff; }
       #send { background: var(--main, #257de0); color: #fff; }
       #note { min-height: 20px; margin: 4px 8px 0; font-size: 13px; line-height: 20px; color: inherit; opacity: 0.8; }
+      #live { margin-bottom: 6px; padding: 10px 12px; border-radius: 12px; background: #e9edf2; color: #191919;
+        max-height: 180px; overflow-y: auto; line-height: 22px; font-size: 15px; }
+      #asked { font-weight: 600; }
+      #answer { white-space: pre-wrap; }
       @media (max-width: 480px) { #talk span { display: none; } }
     </style>
   </head>
   <body>
+    <div id="live" hidden><div id="asked"></div><div id="answer"></div></div>
     <div id="bar">
       <textarea id="box" rows="1" placeholder="Ask me anything..." aria-label="Your question"></textarea>
       <button id="mic" title="Dictate: speak, and your words appear in the box" aria-label="Dictate">🎤</button>
@@ -29,6 +34,7 @@
       <button id="send" title="Send" aria-label="Send">➤</button>
     </div>
     <div id="note" role="status" aria-live="polite"></div>
+    <script src="phone.js"></script>
     <script src="chat_bar.js"></script>
   </body>
 </html>
