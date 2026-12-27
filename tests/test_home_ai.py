@@ -14,11 +14,10 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "dashboard")]
-from voice import LONGEST_SPEECH, to_speech
-
 import ask
 import home_ai
 import home_model
+from speech_text import LONGEST_SPEECH, to_speech
 
 HELLO = {"messages": [{"role": "user", "content": "Hello"}]}
 

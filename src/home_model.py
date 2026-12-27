@@ -7,11 +7,16 @@ The other end is src/home_ai.py, on the PC with the graphics card. Two secrets s
 
 import os
 import time
+from pathlib import Path
 from threading import Lock
 
 import httpx
 import ollama
 
+import voice_ticket
+
+KEY_FILE = Path(__file__).resolve().parent.parent / ".home_ai_key"
+HERE = "http://localhost:8100"
 REMEMBER = 30  # seconds before we ask the PC again if it is awake
 _known = {"until": 0.0, "awake": False}
 _lock = Lock()
@@ -53,6 +58,25 @@ def is_awake():
 def look_again():
     """A chat failed. Do not trust what we remember: ask the PC again next time."""
     _known["until"] = 0.0
+
+
+def voice_line(**facts):
+    """The address of the direct voice line and a signed ticket for it, or None (src/voice_line.py)."""
+    if is_set():
+        return {
+            "url": _url().replace("http", "ws", 1) + "/voice",
+            "ticket": voice_ticket.make(os.environ["HOME_AI_KEY"].strip(), **facts),
+        }
+    # On the PC itself, the key is in a file and the door is next to us
+    if not KEY_FILE.exists():
+        return None
+    try:
+        key = KEY_FILE.read_text(encoding="utf-8").strip()
+        if not httpx.get(f"{HERE}/health", headers={"Authorization": f"Bearer {key}"}, timeout=2).is_success:
+            return None
+    except httpx.HTTPError:
+        return None
+    return {"url": HERE.replace("http", "ws", 1) + "/voice", "ticket": voice_ticket.make(key, **facts)}
 
 
 def client():

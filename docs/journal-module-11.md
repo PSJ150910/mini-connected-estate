@@ -93,8 +93,8 @@ ollama ps
 cd ~/projects/mini-connected-estate
 git switch main
 git pull
-uv sync
-uv run python src/home_ai.py
+uv sync --group voice
+uv run --group voice python src/home_ai.py
 ```
 It must end with "The door is open on port 8100". Leave this window open. Start the API and the dashboard in two more windows, as in Module 9, and open http://localhost:8501. The chat page must say **The AI is online**. Try typing, 🎤 and 🗣️.
 
@@ -125,16 +125,44 @@ Now the AI comes online when I switch on my PC and sign in. It goes offline when
 
 **To close the phone line completely:** `tailscale funnel reset` in PowerShell. **If the key leaks:** delete the file `.home_ai_key`, start `home_ai.py` again, and put the new key in Streamlit.
 
-### 6. How to check it works
+### 6. Full duplex: talking like on the phone
+
+**The idea.** A walkie-talkie is *half duplex*: one person talks, the other waits. A telephone is *full duplex*: both can talk and listen at the same time. My first voice chat was a walkie-talkie. It waited until the complete answer was written, and could not hear me while it spoke.
+
+**Two ways to build it:**
+
+| | One full duplex model (Moshi, PersonaPlex) | A full duplex chain (chosen) |
+|---|---|---|
+| How | Sound goes in, sound comes out, one model does all | Ears, brain and mouth are separate, but all work at the same time |
+| Speed | Best, about 0.2 seconds | About 1 to 2 seconds |
+| Memory | Usually 16 GB or more. My card has 8 GB | Fits: the brain is on the graphics card, the mouth on the processor |
+| Brain | The model must do its own thinking. Moshi knows little and cannot use tools | Our Qwen3.5 9B with all 8 tools and the sources |
+
+Sources: [comparison of open speech models](https://vdf.ai/blog/open-source-speech-to-speech-models/), [three to download](https://singularitybyte.com/news/block-dessa-open-full-duplex-speech-models.html), [a full duplex chain, research paper](https://arxiv.org/pdf/2609.20995).
+
+**What makes it feel fast:**
+1. **A direct line.** A *WebSocket* is an open phone line between the browser and my PC. The words no longer travel through the website.
+2. **Speaking while writing.** The first sentence is spoken while the second is still being written (`src/speech_text.py` cuts the sentences).
+3. **"Let me check."** When the AI must look something up, it says so at once, like a person.
+4. **Knowing when I am finished.** 0.6 seconds of silence is enough. If my last word is "and" or "because", it waits longer.
+
+**Barge-in** means interrupting. The microphone stays open while the AI speaks. When it hears a voice it speaks softer, and when it hears real words it stops. Its own voice must not count: the browser removes the echo, and words that the AI is just saying are ignored.
+
+**The voice** is Kokoro, a free open model of 92 MB. To choose another one: `TWIN_VOICE=af_heart uv run --group voice python src/home_ai.py`. Others are `bf_emma` and `am_michael`.
+
+**Tickets.** The browser talks to my PC directly, but may never see the secret key, because every visitor can read what is in a browser. So the website signs a ticket that works for 15 minutes and only for talking (`src/voice_ticket.py`).
+
+### 7. How to check it works
 
 | Check | Result |
 |---|---|
 | `uv run python -m pytest tests/test_home_ai.py`: the lock, the queue, plan B, the voice text | 32 of 32 pass |
 | `uv run python src/check_module9.py`: the exam, now with 4 general questions | 21 of 21 right, in two parts. Tested on a computer without a graphics card, so each answer took 20 to 100 seconds there |
 | Typing, dictating, talking, and "PC off", in an automatic browser | All four worked. The browser used a pretend microphone, so a real voice still needs a test |
+| Talking on the direct line, with the real Kokoro voice, a pretend microphone and a pretend AI | The first sound came 0.8 to 1.4 seconds after the question was sent. Interrupting stopped the voice at once |
 | Speed on my graphics card | (we fill this in) |
 
-### 7. What broke and how we fixed it
+### 8. What broke and how we fixed it
 
 | Problem | Cause | Fix |
 |---|---|---|
@@ -142,6 +170,6 @@ Now the AI comes online when I switch on my PC and sign in. It goes offline when
 | New answers appeared below the screen | Our own chat bar does not scroll down like Streamlit's own | The bar now follows the answer, and stops when the visitor scrolls |
 | The PDF search could push the chat model off the graphics card | Two models do not fit in 8 GB together | The small search model runs on the processor now |
 
-### 8. New files
+### 9. New files
 
-`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.
+`src/home_ai.py` (the door, on my PC), `src/home_model.py` (the website's side), `dashboard/voice/` (the chat bar with microphone), `windows/start-my-ai.bat`, `tests/test_home_ai.py`. For full duplex: `src/voice_line.py`, `src/voice_ticket.py`, `src/speech_text.py`, `dashboard/voice/frontend/phone.js`, `tests/test_voice_line.py`. Changed: `src/ask.py` (new rules, streaming), `dashboard/views/chat.py`, `src/check_module9.py`.

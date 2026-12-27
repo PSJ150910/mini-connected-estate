@@ -18,9 +18,9 @@ import httpx
 import ollama
 import streamlit as st
 import ui
-from api_client import document_url
+from api_client import PUBLIC_API_URL, document_url
 from fair_use import LONGEST_QUESTION, VISITOR_LIMIT, FairUse
-from voice import chat_bar, to_speech
+from voice import chat_bar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import cloud_model
@@ -28,6 +28,7 @@ import home_model
 import quick_answers
 import twin_tools
 from ask import MODEL, ask
+from speech_text import to_speech
 
 DEMO = st.session_state.get("public_demo", False)
 CLOUD = cloud_model.service()
@@ -135,6 +136,15 @@ def ai_answer(question):
 def ask_the_model(question, history):
     status = st.status("Thinking...")
     words = st.empty()  # the answer appears here while it is being written
+    shown = 0.0
+
+    def show(text):
+        """At most 12 times a second. Every new word would be too much work for the page, and it falls behind."""
+        nonlocal shown
+        if time.monotonic() - shown > 0.08:
+            words.markdown(text)
+            shown = time.monotonic()
+
     with status:
         try:
             result = ask(
@@ -142,7 +152,7 @@ def ask_the_model(question, history):
                 history,
                 at=ui.moment(),
                 on_step=lambda tool, _: status.update(label=DOING.get(tool, tool)),
-                on_text=words.markdown,
+                on_text=show,
             )
         except cloud_model.CloudBusy:
             status.update(label="The free AI service is busy", state="error")
@@ -224,8 +234,9 @@ else:
 with st.expander("🔒 Privacy, and how to use the microphone"):
     st.markdown(
         "- **🎤 Dictate:** speak, and your words appear in the box. Check them, then press send.\n"
-        "- **🗣️ Talk:** speak, and hear the answer. Then it listens again. Press Stop to end.\n"
-        "- Your browser turns your voice into text. Chrome, for example, uses Google's servers for that. This "
+        "- **🗣️ Talk:** speak, and hear the answer. Then it listens again. Press Stop to end."
+        + (" You can interrupt it: just start talking.\n" if OWN_AI else "\n")
+        + "- Your browser turns your voice into text. Chrome, for example, uses Google's servers for that. This "
         "website gets only the text.\n"
         + ("- Your questions are answered on the project owner's own PC, not by an AI company.\n" if OWN_AI else "")
         + "- Do not share personal information. AI can make mistakes."
@@ -259,16 +270,26 @@ if HAS_AI and not OWN_AI and last.get("quick"):
     if st.button(label):
         ask_ai = last["question"]
 
+moment = ui.moment()
+line = home_model.voice_line(api=PUBLIC_API_URL, demo=DEMO, at=moment and moment.isoformat()) if OWN_AI else None
 with st.bottom:
     sent = chat_bar(
         speak=st.session_state.get("speak"),
         max_chars=2000 if OWN_AI or not DEMO else LONGEST_QUESTION,
         messages=len(st.session_state["chat"]),
+        line=line,
+        history=[{"role": m["role"], "content": m["content"][:2000]} for m in st.session_state["chat"][-8:]],
     )
 typed = None
 # The bar keeps its last message on every rerun, so we look at the number to see if it is a new one
 if sent and sent["n"] != st.session_state.get("last_sent"):
     st.session_state["last_sent"] = sent["n"]
+    if turn := sent.get("turn"):  # a finished turn from the voice line: only show it
+        st.session_state["chat"] += [
+            {"role": "user", "content": turn["question"]},
+            {"role": "assistant", "content": turn["answer"], "steps": [], "sources": [], **turn["result"]},
+        ]
+        st.rerun()
     typed = sent["text"][:2000]
 question = typed or clicked or ask_ai
 if question:

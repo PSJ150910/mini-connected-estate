@@ -5,12 +5,12 @@
 Why not open Ollama itself to the internet? Ollama has no password. Anybody could use our graphics card, delete
 our models or download new ones. So Ollama stays private, and this small door stands in front of it:
   1. Without the secret key nobody gets in.
-  2. It can do ONE thing: chat, with ONE model. All other Ollama commands do not exist here.
+  2. It can do ONE thing: chat or talk, with ONE model. All other Ollama commands do not exist here.
   3. A conversation has a maximum size, and the queue has a maximum length.
-  4. It cannot open files or start programs. The model only gets text, and only gives text back.
+  4. Visitors cannot open files or start programs. They only send words, and only get words and sound back.
 
 It starts Ollama too, if that is not running yet. Start (and leave the window open):
-    uv run python src/home_ai.py
+    uv run --group voice python src/home_ai.py
 Show the key again:
     uv run python src/home_ai.py key
 """
@@ -29,8 +29,11 @@ from pathlib import Path
 
 import httpx
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket
 from fastapi.responses import StreamingResponse
+
+import ask
+import voice_line
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY_FILE = ROOT / ".home_ai_key"  # in .gitignore, so it never goes to GitHub
@@ -124,8 +127,8 @@ async def chat(request: Request):
     try:
         await _card.acquire()
         await_turn = False
-        ask = app.state.ollama.build_request("POST", "/api/chat", json=question)
-        answer = await app.state.ollama.send(ask, stream=True)
+        sent = app.state.ollama.build_request("POST", "/api/chat", json=question)
+        answer = await app.state.ollama.send(sent, stream=True)
     except BaseException as error:
         _inside -= 1
         if not await_turn:
@@ -146,6 +149,12 @@ async def chat(request: Request):
             await answer.aclose()
 
     return StreamingResponse(words(), status_code=answer.status_code, media_type="application/x-ndjson")
+
+
+@app.websocket("/voice")
+async def voice(browser: WebSocket):
+    """The voice line. A browser can't keep a secret key, so here a signed ticket opens the door."""
+    await voice_line.call(browser, my_key(), _card)
 
 
 # ---------------------------------------------------------------
@@ -194,12 +203,26 @@ def load_model():
             print(f"{100 * model['size_vram'] / model['size']:.0f}% of the model is on the graphics card.")
 
 
+def read_rules():
+    """Let the model read our rules and the list of tools once. Ollama remembers the beginning of a conversation,
+    so the first visitor does not wait for that."""
+    started = time.monotonic()
+    talk = [{"role": "system", "content": ask.system_prompt(None, "home")}, {"role": "user", "content": "Hello"}]
+    question = {"model": MODEL, "messages": talk, "tools": [t.model_dump(exclude_none=True) for t in ask.MENU]}
+    settings = {"stream": False, "think": False, "keep_alive": "60m", "options": SETTINGS | {"num_predict": 40}}
+    answer = httpx.post(f"{OLLAMA}/api/chat", json=question | settings, timeout=600).json()
+    speed = answer.get("eval_count", 0) / max(answer.get("eval_duration", 0) / 1e9, 0.001)
+    print(f"The model read its rules in {time.monotonic() - started:.1f} s, and writes {speed:.0f} tokens a second.")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["key"]:
         sys.exit(print(my_key()))
     ours = start_ollama()
     try:
         load_model()
+        voice_line.load_voice()
+        read_rules()
         my_key()
         print(f"\nThe door is open on port {PORT}. Leave this window open. Ctrl+C closes it.")
         # 127.0.0.1 = only this PC can reach the door. Tailscale Funnel runs on this PC and brings the visitors
